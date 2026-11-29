@@ -20,7 +20,7 @@ const ROAD_WIDTH := 10.5           # one-way, three 3.5 m lanes
 const LANE_WIDTH := ROAD_WIDTH / 3.0
 const HALF := ROAD_WIDTH / 2.0
 const LANE_SPEED := [16.0, 13.0, 10.0]  # m/s, left to right; one speed per lane so cars never catch each other
-const NUM_CARS := 14
+const CAR_EVERY := 90.0  # metres of road per car: busy enough to weave through
 
 var id := 0                  # which of TRACKS; set before adding to the tree
 var centre := Vector3.ZERO   # middle of the track, and how far its road reaches from there
@@ -400,10 +400,11 @@ func _build_traffic() -> void:
 		Color(0.85, 0.65, 0.05), Color(0.9, 0.9, 0.9), Color(0.05, 0.25, 0.12)]
 	var hum: AudioStreamWAV = load("res://assets/sounds/S_Car.wav")
 	_loop(hum)
-	for i in NUM_CARS:
+	var num_cars := maxi(int(length / CAR_EVERY), 6)
+	for i in num_cars:
 		var lane := i % 3
 		var nth := int(i / 3)
-		var in_lane := int(NUM_CARS / 3) + (1 if lane < NUM_CARS % 3 else 0)
+		var in_lane := int(num_cars / 3) + (1 if lane < num_cars % 3 else 0)
 		var kind := 2 if lane == 2 and nth % 2 == 1 else (1 if i % 4 == 1 else 0)  # 0 sedan, 1 SUV, 2 box truck
 		var node: Node3D = load("res://assets/cars/%s.fbx" % ["SM_Sedan", "SM_SUV", "SM_Truck"][kind]).instantiate()
 		var paint := _mat(colors[rng.randi_range(0, colors.size() - 1)], 0.3, 0.1)
