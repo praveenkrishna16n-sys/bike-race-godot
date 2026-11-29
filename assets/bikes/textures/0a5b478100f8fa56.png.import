@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yfclrt4uvmsi"
-path="res://.godot/imported/16e56b1b4dacfd93.png-306b0395eb1412be261167e24d235961.ctex"
+uid="uid://boblne7k6ijxo"
+path="res://.godot/imported/0a5b478100f8fa56.png-0162da321a3cfd5422dd58a363f82aef.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/bikes/textures/16e56b1b4dacfd93.png"
-dest_files=["res://.godot/imported/16e56b1b4dacfd93.png-306b0395eb1412be261167e24d235961.ctex"]
+source_file="res://assets/bikes/textures/0a5b478100f8fa56.png"
+dest_files=["res://.godot/imported/0a5b478100f8fa56.png-0162da321a3cfd5422dd58a363f82aef.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.75
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -31,6 +31,8 @@ on-screen pads.
 | `tools/make_engine_sounds.py` | Blender-Python script that synthesizes the engine: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
 | `tools/decimate.py` | Blender script that cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
+| `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
+| `tools/split_head.py` | Blender script that splits each rider's helmet off at the neck, so the head can turn |
 | `tools/dedupe_textures.py` | Moves textures out of the GLBs into `assets/bikes/textures`, each one once, at most 512 px |
 
 ## Test switches
@@ -52,7 +54,7 @@ Bike and rider models are CC BY 4.0. Their authors are listed in `CREDITS.md` an
 
 ## Builds
 
-Run `tools/build_all.sh`. It uses the four presets in `export_presets.cfg` and writes to `../BikeRaceBuild`:
+Builds use slim engines compiled from Godot 4.7.2 source with only the features this game needs (no physics, navigation, VR, video or editor importers). Build them once with `tools/build_engines.sh` (2-3 hours; it lists the compilers it needs), then run `tools/build_all.sh`. It uses the four presets in `export_presets.cfg` and writes to `../BikeRaceBuild`:
 
 | Build | File | Notes |
 | --- | --- | --- |

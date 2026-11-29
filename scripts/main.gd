@@ -16,6 +16,13 @@ var _autostart := -1.0
 var _shot := -1.0
 var _started := 0.0
 var _kick_ready := 0.0
+var _kick_landed := false
+var _lobby_slot := -1
+var _contact := {}  # riders we are touching right now (the bump happens once, on first contact)
+var _seen_yaw := {}
+const BIKE_LENGTH := 2.0  # centre-to-centre distance at which two bikes touch, nose to tail
+const BIKE_WIDTH := 0.85  # ...and side by side
+const LOOK_RANGE := 12.0  # riders look at (and kick towards) the nearest rider within this distance
 var _cam_yaw := 0.0  # the camera swings round after the bike instead of snapping with it
 
 
@@ -101,6 +108,18 @@ func _process(dt: float) -> void:
 		bike.place(track.grid_slot(0))
 		_snap_camera()
 
+	# Lobby: everyone waits on the grid in race-number order (the real grid is drawn when the race starts).
+	if not Net.home and Net.phase == Net.Phase.LOBBY and Net.riders.has(Net.my_id()):
+		var ids := Net.riders.keys()
+		ids.sort_custom(func(x, y): return Net.riders[x].number < Net.riders[y].number)
+		var slot := ids.find(Net.my_id())
+		if slot != _lobby_slot:
+			_lobby_slot = slot
+			bike.place(track.grid_slot(slot))
+			_snap_camera()
+	else:
+		_lobby_slot = -1
+
 	# Calm music on the menus, faded out from the start lights until the race is over.
 	var menus := Net.home or Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED
 	music.volume_db = move_toward(music.volume_db, -11.0 if menus else -60.0, dt * (12.0 if menus else 30.0))
@@ -132,6 +151,8 @@ func _process(dt: float) -> void:
 			others[id].queue_free()
 			others.erase(id)
 			_seen.erase(id)
+			_seen_yaw.erase(id)
+			_contact.erase(id)
 	if not Net.home:
 		for id in Net.riders:
 			if id == Net.my_id():
@@ -146,44 +167,92 @@ func _process(dt: float) -> void:
 			other.set_model(r.model)
 			var seen: Array = Net.sample(id, dt)
 			_seen[id] = seen[0]
+			_seen_yaw[id] = seen[1]
 			other.follow(seen[0], seen[1], seen[2])
 			other.remote_kick(r.get("kick", 0.0))
+			other.look = _look_towards(other, id)
 			other.animate(dt)
 
 	_follow_camera(dt)
 
 
-## Smash into riders side by side (the slower one goes flying) and kick the nearest one with SPACE.
+## -1..1: which side (and how keenly) bike b looks, towards the nearest other bike within LOOK_RANGE.
+func _look_towards(b: Bike, self_id: int) -> float:
+	var best := LOOK_RANGE
+	var side := 0.0
+	var right := b.global_basis.x.cross(Vector3.UP)
+	var spots := [bike.position]
+	for id in _seen:
+		if id != self_id:
+			spots.append(_seen[id])
+	for p: Vector3 in spots:
+		var rel := p - b.position
+		rel.y = 0
+		if rel.length() > 0.1 and rel.length() < best:
+			best = rel.length()
+			side = signf(rel.dot(right)) * clampf(1.5 - best / LOOK_RANGE, 0, 1)
+	return side
+
+
+## Bikes touching bump instead of crashing: nose-to-tail the bike behind loses most speed and the one in front a
+## little; side by side both lose the same. Kicks aim at the nearest rider's side and only land if the boot
+## actually reaches their bike. Each game handles its own bike; the other rider's game does the mirror image.
 func _brawl(dt: float, steer: float) -> void:
 	_kick_ready -= dt
 	var want_kick: bool = (Input.is_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_X) or hud.touch_kick or "--autokick" in _args) and not Net.home and Net.can_ride()
 	hud.touch_kick = false
 	var fwd := bike.global_basis.x
 	var right := fwd.cross(Vector3.UP)
-	var target := 0
-	var target_side := 0.0
-	var best := 2.6  # kick reach in metres
+	var nearest := 0
+	var nearest_d := LOOK_RANGE
 	for id in Net.riders:
-		if id == Net.my_id():
+		if id == Net.my_id() or not _seen.has(id):
 			continue
 		var r: Dictionary = Net.riders[id]
-		var rel: Vector3 = (_seen.get(id, r.pos) as Vector3) - bike.position  # hit what you see
+		var rel: Vector3 = (_seen[id] as Vector3) - bike.position  # what you see is what you hit
+		rel.y = 0
 		var ahead := rel.dot(fwd)
 		var side := rel.dot(right)
-		if absf(ahead) < 1.6 and absf(side) < 0.9:  # bikes touching: shove apart, the slower rider is the one hit
-			bike.position -= right * signf(side) * (0.9 - absf(side))
-			if r.speed > bike.speed + 1.5:
-				bike.knocked(-right * signf(side) * 6.0)
-		if absf(ahead) < 1.8 and absf(side) < best:
-			best = absf(side)
-			target = id
-			target_side = signf(side)
+		if rel.length() < nearest_d:
+			nearest_d = rel.length()
+			nearest = id
+		var touching := absf(ahead) < BIKE_LENGTH and absf(side) < BIKE_WIDTH
+		if touching and not _contact.has(id):  # the moment of impact
+			if absf(ahead) > BIKE_LENGTH * 0.65:
+				bike.speed *= 0.55 if ahead > 0 else 0.88  # ran into them / they ran into us
+			else:
+				bike.speed *= 0.8
+			bike.bump(clampf(absf(bike.speed - r.speed) / 6.0, 0.4, 1.0))
+		if touching:  # keep the bikes apart: behind backs off, side by side both step aside
+			_contact[id] = true
+			if absf(ahead) > BIKE_LENGTH * 0.65:
+				if ahead > 0:
+					bike.position -= fwd * (BIKE_LENGTH - ahead)
+			else:
+				bike.position -= right * signf(side) * (BIKE_WIDTH - absf(side)) * 0.5
+		else:
+			_contact.erase(id)
+	var look_side := 0.0
+	if nearest:
+		look_side = signf(((_seen[nearest] as Vector3) - bike.position).dot(right)) * clampf(1.5 - nearest_d / LOOK_RANGE, 0, 1)
+	bike.look = look_side
 	if want_kick and _kick_ready <= 0:
 		_kick_ready = 0.8
-		bike.kick(target_side if target else (signf(steer) if steer != 0 else 1.0))  # always shown, even with nobody in reach
-		if target:
-			print("kick ", target)
-			Net.kick(target, right * target_side * 8.0)
+		_kick_landed = false
+		bike.kick(signf(look_side) if look_side != 0 else (signf(steer) if steer != 0 else 1.0))
+	if bike.striking() and not _kick_landed:  # does the boot reach a bike?
+		var foot := bike.foot_position()
+		for id in Net.riders:
+			if id == Net.my_id() or not _seen.has(id):
+				continue
+			var their := Transform3D(Basis(Vector3.UP, _seen_yaw.get(id, 0.0)), _seen[id])
+			var at := their.affine_inverse() * foot
+			if absf(at.x) < BIKE_LENGTH * 0.5 and absf(at.z) < 0.45 and at.y < 1.4:
+				_kick_landed = true
+				print("kick ", id)
+				Net.kick(id, right * bike.kick_side * 7.0)
+				bike.bump(0.6)
+				break
 
 
 ## Build the chosen track in place of the current one (the host picks it in the lobby).

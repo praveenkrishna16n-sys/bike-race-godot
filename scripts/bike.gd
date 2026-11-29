@@ -13,10 +13,11 @@ var shake := 0.0
 var invincible_until := 0.0  # after a crash: rides through traffic and can't crash again for 3 s
 var knock := Vector3.ZERO      # sideways shove from a kick or a smash, fades out
 var kick_side := 0.0           # -1/+1 while a kick is out (sent to the other riders), else 0
+var look := 0.0                # -1..1: which way the rider is looking (towards the nearest rider), set each frame
 var throttle_in := 0.0         # our own rider's throttle, for the engine sound
 
 const ENGINE_RPM := {"Four": [1700, 4600, 8200, 12000], "Twin": [1300, 3400, 5800, 8200]}  # tools/make_engine_sounds.py
-const KICK_TIME := 0.45
+const KICK_TIME := 0.55  # wind-up, snap out, pull back
 
 var _lean := 0.0
 var _steer := 0.0  # the handlebar: follows the input over a fraction of a second, not instantly
@@ -37,7 +38,12 @@ var _shift_cut := 0.0
 var _pop := AudioStreamPlayer3D.new()
 var _kick_t := 0.0
 var _remote_kick := 0.0
-var _leg := Node3D.new()
+var _head: Node3D            # the helmet, split off at the neck by tools/split_head.py
+var _head_basis := Basis()
+var _look := 0.0
+var _leg := Node3D.new()    # hip
+var _knee := Node3D.new()
+var _foot := Node3D.new()   # the boot's striking point
 var _wind := AudioStreamPlayer.new()
 var _crash := AudioStreamPlayer3D.new()
 
@@ -82,7 +88,11 @@ func set_model(i: int) -> void:
 		for c in holder.get_children():
 			c.queue_free()
 	_body.add_child(Catalog.scene("Bike", i).instantiate())
-	_body.add_child(Catalog.scene("Rider", i).instantiate())
+	var rider: Node3D = Catalog.scene("Rider", i).instantiate()
+	_body.add_child(rider)
+	_head = rider.find_child("Head", true, false)
+	if _head:
+		_head_basis = _head.basis
 	_front.add_child(Catalog.scene("Bike", i, "_WheelF").instantiate())
 	_rear.add_child(Catalog.scene("Bike", i, "_WheelR").instantiate())
 	var b: Dictionary = Catalog.BIKES[i]
@@ -95,31 +105,55 @@ func set_model(i: int) -> void:
 			_layers[j].play()
 
 
-## A leather-clad leg with a boot that swings out sideways for a kick (the rider model itself is one pose).
+## A kicking leg (the rider model itself is one fixed pose): hip -> thigh -> knee -> shin -> boot, in riding leather.
 func _build_leg() -> void:
 	var leather := StandardMaterial3D.new()
-	leather.albedo_color = Color(0.16, 0.1, 0.07)
-	leather.roughness = 0.6
-	var shin := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.08
-	capsule.height = 0.9
-	shin.mesh = capsule
-	shin.position = Vector3(0, -0.45, 0)
-	shin.material_override = leather
-	var boot := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.3, 0.12, 0.13)
-	boot.mesh = box
-	boot.position = Vector3(0.08, -0.88, 0)
-	var black := StandardMaterial3D.new()
-	black.albedo_color = Color(0.03, 0.03, 0.03)
-	boot.material_override = black
-	_leg.add_child(shin)
-	_leg.add_child(boot)
-	_leg.position = Vector3(-0.15, 0.9, 0)  # hip, roughly where every rider sits
+	leather.albedo_color = Color(0.14, 0.09, 0.07)
+	leather.roughness = 0.55
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.03, 0.03, 0.035)
+	dark.roughness = 0.4
+	var part := func(parent: Node3D, mesh: Mesh, at: Vector3, mat: Material) -> void:
+		var m := MeshInstance3D.new()
+		m.mesh = mesh
+		m.position = at
+		m.material_override = mat
+		parent.add_child(m)
+	var thigh := CapsuleMesh.new()
+	thigh.radius = 0.09
+	thigh.height = 0.46
+	part.call(_leg, thigh, Vector3(0, -0.21, 0), leather)
+	_leg.add_child(_knee)
+	_knee.position = Vector3(0, -0.42, 0)
+	var knee_pad := SphereMesh.new()
+	knee_pad.radius = 0.085
+	knee_pad.height = 0.17
+	part.call(_knee, knee_pad, Vector3.ZERO, dark)
+	var shin := CapsuleMesh.new()
+	shin.radius = 0.075
+	shin.height = 0.44
+	part.call(_knee, shin, Vector3(0, -0.2, 0), leather)
+	var boot := BoxMesh.new()
+	boot.size = Vector3(0.28, 0.13, 0.12)
+	part.call(_knee, boot, Vector3(0.07, -0.44, 0), dark)
+	var sole := BoxMesh.new()
+	sole.size = Vector3(0.3, 0.03, 0.13)
+	part.call(_knee, sole, Vector3(0.07, -0.515, 0), StandardMaterial3D.new())
+	_knee.add_child(_foot)
+	_foot.position = Vector3(0.07, -0.45, 0)
+	_leg.position = Vector3(-0.15, 0.88, 0)  # hip, roughly where every rider sits
 	_leg.visible = false
 	_lean_node.add_child(_leg)
+
+
+## True during the strike, when the leg is out and the boot can land.
+func striking() -> bool:
+	var k := 1.0 - _kick_t / KICK_TIME
+	return _kick_t > 0 and k > 0.32 and k < 0.62
+
+
+func foot_position() -> Vector3:
+	return _foot.global_position
 
 
 ## Another rider's reported kick: start it once when it begins, not again while it is still being reported.
@@ -209,7 +243,14 @@ func crash(strength: float) -> void:
 	_crash.play()
 
 
-## Kicked or rammed by another rider: thrown sideways and slowed, unless still invincible.
+## Touched another bike: a jolt and a soft thump, no crash.
+func bump(strength: float) -> void:
+	shake = maxf(shake, 0.12 * strength)
+	_crash.volume_db = linear_to_db(0.25 * strength)
+	_crash.play()
+
+
+## Kicked by another rider: thrown sideways and slowed, unless still invincible.
 func knocked(push: Vector3) -> void:
 	if _clock() < invincible_until:
 		return
@@ -234,15 +275,39 @@ func animate(dt: float) -> void:
 	var omega := angle_difference(_last_yaw, rotation.y) / maxf(dt, 1e-3)
 	_last_yaw = rotation.y
 	_lean = lerpf(_lean, clampf(atan(speed * omega / 9.8), -0.8, 0.8), clampf(dt * 8.0, 0, 1))
-	var swing := 0.0
+	# Kick: chamber (thigh lifts out, knee bent), snap (leg straightens out to the side), recover (pull back in).
+	var hip := 0.0
+	var knee := 0.0
+	var body := 0.0
 	if _kick_t > 0:
 		_kick_t = maxf(_kick_t - dt, 0.0)
-		swing = sin((1.0 - _kick_t / KICK_TIME) * PI)  # out and back
+		var k := 1.0 - _kick_t / KICK_TIME
+		if k < 0.3:
+			var c := smoothstep(0.0, 0.3, k)
+			hip = 0.7 * c
+			knee = 1.5 * c
+			body = 0.1 * c  # gather towards the target
+		elif k < 0.45:
+			var c := smoothstep(0.3, 0.45, k)
+			hip = lerpf(0.7, 1.45, c)
+			knee = lerpf(1.5, 0.05, c)
+			body = lerpf(0.1, -0.25, c)  # throw the body away to drive the leg out
+		elif k < 0.6:
+			hip = 1.45
+			knee = 0.05
+			body = -0.25
+		else:
+			var c := smoothstep(0.6, 1.0, k)
+			hip = lerpf(1.45, 0.0, c)
+			knee = lerpf(0.05, 0.6, c) * (1.0 - c)
+			body = lerpf(-0.25, 0.0, c)
 		if _kick_t == 0:
 			kick_side = 0.0
-	_leg.visible = swing > 0.02
-	_leg.rotation.x = -kick_side * 1.5 * swing  # leg hangs down; rotating about the bike's length swings the foot out
-	_lean_node.rotation.x = -_lean - 0.2 * kick_side * swing  # lean away to throw the kick
+	_leg.visible = hip > 0.02
+	_leg.position.z = 0.16 * kick_side  # the leg on the kicking side
+	_leg.rotation.x = -kick_side * hip  # leg hangs down; turning it about the bike's length swings the foot out
+	_knee.rotation.x = kick_side * knee
+	_lean_node.rotation.x = -_lean + kick_side * body
 	if model >= 0:  # roll the wheels with the ground speed
 		var b: Dictionary = Catalog.BIKES[model]
 		_front_angle = fmod(_front_angle + speed * dt / b.front[1], TAU)
@@ -250,6 +315,9 @@ func animate(dt: float) -> void:
 		_front.rotation.z = -_front_angle
 		_rear.rotation.z = -_rear_angle
 	var t := _clock()
+	_look = lerpf(_look, look, clampf(dt * 6.0, 0, 1))
+	if _head:  # turn the head towards the other rider (positive yaw turns the face left)
+		_head.basis = Basis(Vector3.UP, -_look * 0.9) * _head_basis
 	_lean_node.visible = t >= invincible_until or fmod(t, 0.25) < 0.15  # blink while invincible
 	_sound(dt)
 

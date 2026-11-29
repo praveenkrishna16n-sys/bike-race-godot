@@ -7,11 +7,12 @@ OUT=../BikeRaceBuild
 KEYS=$(cd ../BikeRaceKeys && pwd)
 mkdir -p "$OUT" logs
 
-# Mac: Godot only ships a universal template, so thin it to arm64 and re-sign ad hoc.
+# Every platform uses the slim engines from tools/build_engines.sh (custom templates in ../godot-build/templates).
+[ -f ../godot-build/templates/macos_slim.zip ] || { echo "Run tools/build_engines.sh first"; exit 1; }
+
+# Mac (Apple Silicon), signed ad hoc.
 rm -rf "$OUT/mac" && mkdir -p "$OUT/mac"
 godot --headless --path . --export-release macOS "$OUT/mac/LAN Bike Race.app" > logs/export_mac.log 2>&1
-BIN="$OUT/mac/LAN Bike Race.app/Contents/MacOS/LAN Bike Race"
-lipo "$BIN" -thin arm64 -output "$BIN.arm64" && mv "$BIN.arm64" "$BIN"
 codesign --force --deep -s - "$OUT/mac/LAN Bike Race.app"
 ln -s /Applications "$OUT/mac/Applications"
 hdiutil create -volname "LAN Bike Race" -srcfolder "$OUT/mac" -format UDZO -imagekey zlib-level=9 -ov "$OUT/LAN-Bike-Race-Mac.dmg" > /dev/null
