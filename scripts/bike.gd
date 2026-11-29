@@ -4,7 +4,7 @@ extends Node3D
 ## glide to the positions their owners report. Models face +X with the ground at y = 0.
 
 const TOP_SPEED := 30.56  # m/s, 110 km/h
-const GRIP := 7.0  # m/s^2 of sideways grip (about a 35 degree lean): tightest turn radius = speed^2 / GRIP
+const GRIP := 4.5  # m/s^2 of sideways grip: tightest turn radius = speed^2 / GRIP (about 210 m at top speed)
 
 var local := false
 var model := -1
@@ -203,7 +203,8 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 		speed = maxf(max_speed, speed - 25.0 * dt)
 	speed = maxf(speed, -6.0)
 	var frac := absf(speed) / TOP_SPEED
-	_steer = move_toward(_steer, steer, dt * (2.2 if absf(steer) > absf(_steer) else 3.5))  # ease in, settle back a bit quicker
+	var frac_now := clampf(absf(speed) / TOP_SPEED, 0, 1)
+	_steer = move_toward(_steer, steer, dt * (2.2 * (1.0 - 0.6 * frac_now) if absf(steer) > absf(_steer) else 3.5))  # slower to tip in at speed
 	# Turning is limited by grip, like a real bike: the faster you go, the wider your tightest turn (brake for corners).
 	var yaw_rate := _steer * minf(deg_to_rad(55.0), GRIP / maxf(absf(speed), 0.1)) * clampf(absf(speed) / 4.0, 0, 1) * (-1.0 if speed < 0 else 1.0)
 	rotation.y -= yaw_rate * dt  # steering right turns towards +Z
@@ -317,7 +318,7 @@ func animate(dt: float) -> void:
 	var t := _clock()
 	_look = lerpf(_look, look, clampf(dt * 6.0, 0, 1))
 	if _head:  # turn the head towards the other rider (positive yaw turns the face left)
-		_head.basis = Basis(Vector3.UP, -_look * 0.9) * _head_basis
+		_head.basis = Basis(Vector3.UP, -_look * 1.2) * _head_basis  # up to ~70 degrees: a clear look over the shoulder
 	_lean_node.visible = t >= invincible_until or fmod(t, 0.25) < 0.15  # blink while invincible
 	_sound(dt)
 

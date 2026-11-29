@@ -81,7 +81,7 @@ func along(p: Vector3) -> Vector2:
 
 ## Distance from the centre line to the barrier: pavements and buildings in town, guard rails outside.
 func wall_at(d: float) -> float:
-	return HALF + 6.6 if d < city_end + 2 or d > length - 15 else HALF + 1.6
+	return HALF + 1.6  # town: a pedestrian railing on the kerb; country: guard rails. Buildings stay 5 m+ beyond it
 
 
 ## Starting grid behind the line, three abreast (one per lane).
@@ -237,6 +237,21 @@ func _build_city() -> void:
 			curbs.append(_xf(fr[0] + fr[2] * s * (HALF + 0.12) + Vector3(0, 0.09, 0), Vector3(6.2, 0.15, 0.25), yaw_of(fr[1])))
 		d += 6.0
 	_batch(box, _mat(Color(0.55, 0.55, 0.53), 0.7), curbs)
+	# Pedestrian railings along the kerb keep riders off the pavement, well clear of the buildings.
+	var posts := []
+	var rails := []
+	d = 0.0
+	while d < city_end + 2.0:
+		var fr := frame(d)
+		var yaw := yaw_of(fr[1])
+		for s in [-1.0, 1.0]:
+			var post: Vector3 = fr[0] + fr[2] * s * (HALF + 1.7)
+			if _clear(post, HALF + 1.2) and absf(fposmod(d - 30.0 + 32.5, 65.0) - 32.5) > 5.0:  # gaps at the zebra crossings (30 m, then every 65 m)
+				posts.append(_xf(post + Vector3(0, 0.5, 0), Vector3(0.06, 1.0, 0.06)))
+				rails.append(_xf(post + fr[1] * 1.5 + Vector3(0, 0.95, 0), Vector3(3.05, 0.06, 0.06), yaw))
+				rails.append(_xf(post + fr[1] * 1.5 + Vector3(0, 0.45, 0), Vector3(3.05, 0.05, 0.05), yaw))
+		d += 3.0
+	_batch(box, _mat(Color(0.12, 0.3, 0.22), 0.5, 0.6), posts + rails)  # painted dark green, like city railings
 
 	# Buildings are cards: a 16 x 20 m box wearing a facade baked from a detailed model (make_cards.py).
 	var styles := ["Stone", "Brick", "Glass"]

@@ -35,6 +35,6 @@ func _ready():
 	var slow: float = radius.call(8.0)
 	var fast: float = radius.call(30.0)
 	print("full-lock turn radius: %.0f m at 29 km/h, %.0f m at 108 km/h" % [slow, fast])
-	assert(fast > 5.0 * slow and fast > 100.0, "turning gets much harder at speed")
+	assert(fast > 10.0 * slow and fast > 180.0, "turning gets much harder at speed")
 	print("SPEED OK")
 	get_tree().quit()

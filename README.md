@@ -32,6 +32,7 @@ on-screen pads.
 | `tools/decimate.py` | Blender script that cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
 | `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
+| `tools/slim_torso.py` | Blender script that slims each rider's upper body so the head shows from behind |
 | `tools/split_head.py` | Blender script that splits each rider's helmet off at the neck, so the head can turn |
 | `tools/dedupe_textures.py` | Moves textures out of the GLBs into `assets/bikes/textures`, each one once, at most 512 px |
 

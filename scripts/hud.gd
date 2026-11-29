@@ -10,6 +10,7 @@ var bike: Bike
 var track: Track
 var touch_throttle := 0.0
 var touch_steer := 0.0
+var _quit_armed_until := 0.0  # QUIT RACE was tapped once; a second tap before this time quits
 var touch_kick := false  # the KICK pad was tapped this frame; main clears it
 
 var s := 1.0  # UI scale for the current screen height
@@ -183,6 +184,11 @@ func _draw() -> void:
 		by += 48 * s
 	if Net.phase != Net.Phase.COUNTDOWN and Net.phase != Net.Phase.RACING:
 		_button("Leave", "MENU  -  RACE FRIENDS" if Net.solo else ("CLOSE ROOM" if Net.is_host() else "LEAVE ROOM"), bx, by, bw)
+		by += 58 * s
+	else:  # mid-race: quit to the home page, with a second tap to confirm so a stray touch can't end your race
+		var sure := Time.get_ticks_msec() / 1000.0 < _quit_armed_until
+		var what := "QUIT RACE" if Net.solo or not Net.is_host() else "QUIT  (ENDS RACE FOR ALL)"
+		_button("Quit", "TAP AGAIN TO QUIT" if sure else what, bx, by, bw)
 		by += 58 * s
 	if not Net.status.is_empty():
 		_label(Net.status, bx, by, 0.75, MUTED)
@@ -433,6 +439,12 @@ func _click(id: String) -> void:
 		"HostRoom": Net.host()
 		"FindRooms": Net.find_rooms()
 		"Leave": Net.leave()
+		"Quit":
+			if Time.get_ticks_msec() / 1000.0 < _quit_armed_until:
+				_quit_armed_until = 0.0
+				Net.leave()
+			else:
+				_quit_armed_until = Time.get_ticks_msec() / 1000.0 + 3.0
 		"Start": Net.start_race()
 		"TrackPrev": Net.set_track(Net.track_id - 1)
 		"TrackNext": Net.set_track(Net.track_id + 1)

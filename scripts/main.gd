@@ -284,6 +284,10 @@ func _follow_camera(dt: float) -> void:
 	var k := clampf(dt * 22.0, 0, 1)  # tight follow: the bike stays big on screen at speed
 	camera.transform = camera.transform.interpolate_with(goal, k)
 	camera.position.y = lerpf(camera.position.y, goal.origin.y, k)
+	var at := track.along(camera.position)  # never let the camera swing out over the pavement into a building
+	var limit := track.wall_at(at.x) + 2.5
+	if absf(at.y) > limit:
+		camera.position -= (track.frame(at.x)[2] as Vector3) * signf(at.y) * (absf(at.y) - limit)
 	if bike.shake > 0:
 		camera.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * bike.shake * 0.25
 	camera.fov = 66.0 + 8.0 * clampf(absf(bike.speed) / Bike.TOP_SPEED, 0, 1)
