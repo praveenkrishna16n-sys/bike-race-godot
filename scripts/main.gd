@@ -285,7 +285,7 @@ func _follow_camera(dt: float) -> void:
 	camera.transform = camera.transform.interpolate_with(goal, k)
 	camera.position.y = lerpf(camera.position.y, goal.origin.y, k)
 	var at := track.along(camera.position)  # never let the camera swing out over the pavement into a building
-	var limit := track.wall_at(at.x) + 2.5
+	var limit := track.wall_at(at.x) - 0.3  # inside the railings: the camera never ends up on the pavement
 	if absf(at.y) > limit:
 		camera.position -= (track.frame(at.x)[2] as Vector3) * signf(at.y) * (absf(at.y) - limit)
 	if bike.shake > 0:

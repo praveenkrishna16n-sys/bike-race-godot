@@ -24,7 +24,7 @@ var _lights_heard := 0
 var _beep := AudioStreamPlayer.new()
 var _go := AudioStreamPlayer.new()
 var _touches := {}  # finger index -> position
-var _touch_device := OS.has_feature("mobile")
+var _touch_device := OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")  # phone apps and phone browsers
 
 
 func _ready() -> void:
