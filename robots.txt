@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://praveenkrishna16n-sys.github.io/bike-race-godot/sitemap.xml

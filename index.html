@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LAN Bike Race: A motorcycle race for friends on the same Wi-Fi</title>
+<meta name="description" content="A free motorcycle racing game for friends on the same Wi-Fi. Up to 8 riders, six bikes, three tracks and real traffic, with no internet or accounts. Play on Android, Mac, Windows or in your browser.">
+<meta name="keywords" content="motorcycle racing game, bike racing game, LAN game, Wi-Fi multiplayer game, local multiplayer, play with friends, Android racing game, free racing game, Godot game">
+<link rel="canonical" href="https://praveenkrishna16n-sys.github.io/bike-race-godot/">
+<link rel="icon" href="img/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LAN Bike Race: A motorcycle race for friends on the same Wi-Fi">
+<meta property="og:description" content="Free motorcycle racing for up to 8 friends on the same Wi-Fi. Android, Mac, Windows and web.">
+<meta property="og:url" content="https://praveenkrishna16n-sys.github.io/bike-race-godot/">
+<meta property="og:image" content="https://praveenkrishna16n-sys.github.io/bike-race-godot/img/city.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "LAN Bike Race",
+  "description": "A motorcycle race for friends on the same Wi-Fi. Up to 8 riders, six bikes, three tracks and real traffic.",
+  "url": "https://praveenkrishna16n-sys.github.io/bike-race-godot/",
+  "image": "https://praveenkrishna16n-sys.github.io/bike-race-godot/img/city.jpg",
+  "genre": ["Racing", "Motorcycle racing"],
+  "playMode": ["SinglePlayer", "MultiPlayer"],
+  "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 8},
+  "gamePlatform": ["Android", "macOS", "Windows", "Web browser"],
+  "applicationCategory": "Game",
+  "operatingSystem": "Android, macOS, Windows",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "codeRepository": "https://github.com/praveenkrishna16n-sys/bike-race-godot"
+}
+</script>
+<style>
+  :root { --bg: #101216; --panel: #1a1d23; --text: #eef0f3; --muted: #a7adb8; --accent: #ffb800; --line: #2a2e36; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 56px 0 28px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  header img { width: 96px; height: 96px; }
+  h1 { margin: 0; font-size: clamp(30px, 5vw, 46px); line-height: 1.1; }
+  .tag { margin: 8px 0 0; font-size: clamp(19px, 2.6vw, 24px); color: var(--accent); font-weight: 600; }
+  .hero { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 8px; }
+  .btn { display: inline-block; padding: 13px 20px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+         color: var(--text); text-decoration: none; font-weight: 600; }
+  .btn small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+  .btn.play { background: var(--accent); color: #111; border-color: var(--accent); }
+  .btn.play small { color: #3a2c00; }
+  .btn:hover, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .note { color: var(--muted); font-size: 14px; margin: 0 0 40px; }
+  h2 { font-size: 26px; margin: 48px 0 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .shots img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }
+  @media (max-width: 700px) { .shots { grid-template-columns: 1fr; } }
+  ol li { margin-bottom: 6px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  footer { margin: 56px 0 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <img src="img/icon.png" alt="LAN Bike Race app icon: a rider on a red naked motorcycle">
+    <div>
+      <h1>LAN Bike Race</h1>
+      <p class="tag">A motorcycle race for friends on the same Wi-Fi</p>
+    </div>
+  </header>
+
+  <img class="hero" src="img/city.jpg" width="1280" height="720"
+       alt="A rider racing down a city street between railings, with cars ahead, a speedometer and a minimap">
+
+  <div class="buttons">
+    <a class="btn play" href="play/">▶ Play in your browser<small>Solo, no install</small></a>
+    <a class="btn" href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race.apk">Android<small>APK · 29 MB</small></a>
+    <a class="btn" href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race-Mac.dmg">Mac<small>Apple Silicon · 26 MB</small></a>
+    <a class="btn" href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race-Windows.zip">Windows<small>64-bit · 26 MB</small></a>
+  </div>
+  <p class="note">Free. No accounts, no internet and no servers: phones, Macs and PCs on the same Wi-Fi race each other directly.
+    The browser version is solo only, because browsers can't join Wi-Fi races.</p>
+
+  <h2>Race your friends in minutes</h2>
+  <ol>
+    <li>Everyone connects to the same Wi-Fi and opens the game.</li>
+    <li>One player taps <strong>HOST A RACE</strong> and picks the track and laps.</li>
+    <li>Everyone else taps <strong>FIND RACES</strong> and <strong>JOIN</strong>, then picks a bike.</li>
+    <li>The host presses <strong>START RACE</strong>: three red lights, then go.</li>
+  </ol>
+
+  <h2>What's in the race</h2>
+  <div class="grid">
+    <div class="card"><h3>Up to 8 riders</h3><p>Race numbers, a starting grid, start lights, a live leaderboard, and results with gaps and best laps.</p></div>
+    <div class="card"><h3>Six bikes</h3><p>Grand Prix, Superbike 750, Naked Triple, Street 125, Enduro and Classic 750, each with its own engine sound.</p></div>
+    <div class="card"><h3>Three tracks</h3><p>Downtown Loop, Riverside Sprint and Hill Country, through city streets and countryside, for 1 to 10 laps.</p></div>
+    <div class="card"><h3>Real traffic</h3><p>Cars in three one-way lanes. They brake for riders, and a gentle knock just bumps you, but a hard hit crashes you.</p></div>
+    <div class="card"><h3>Bump and kick</h3><p>Bikes bump instead of crashing. Kicks only land if your boot actually reaches a rival's bike.</p></div>
+    <div class="card"><h3>Ride like a 150cc</h3><p>A 110 km/h top speed and grip-limited cornering: brake for the bends, or run wide.</p></div>
+  </div>
+
+  <h2>Screenshots</h2>
+  <div class="shots">
+    <img src="img/country.jpg" width="1280" height="720" loading="lazy"
+         alt="An enduro rider on a country road with guard rails, trees, hills and a car ahead">
+    <img src="img/lobby.jpg" width="1280" height="720" loading="lazy"
+         alt="The race lobby with two riders on the grid, the track and lap picker, and the six bikes to choose from">
+  </div>
+
+  <h2>Platforms</h2>
+  <table>
+    <tr><th>Device</th><th>Download</th><th>Notes</th></tr>
+    <tr><td>Android (64-bit)</td><td><a href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race.apk">LAN-Bike-Race.apk</a></td><td>Allow installs from your browser or files app when asked.</td></tr>
+    <tr><td>Mac (Apple Silicon)</td><td><a href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race-Mac.dmg">LAN-Bike-Race-Mac.dmg</a></td><td>Drag it to Applications, then right-click → Open the first time.</td></tr>
+    <tr><td>Windows (64-bit)</td><td><a href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race-Windows.zip">LAN-Bike-Race-Windows.zip</a></td><td>Unzip and run. If SmartScreen warns you, choose More info → Run anyway. Allow it through the firewall to host races.</td></tr>
+    <tr><td>Browser</td><td><a href="play/">Play now</a></td><td>Solo only.</td></tr>
+  </table>
+
+  <footer>
+    Made with <a href="https://godotengine.org">Godot Engine</a>. Source code, race rules and all releases are on
+    <a href="https://github.com/praveenkrishna16n-sys/bike-race-godot">GitHub</a>.
+    The bike and rider models are by Sketchfab artists under CC BY 4.0; see
+    <a href="https://github.com/praveenkrishna16n-sys/bike-race-godot/blob/main/CREDITS.md">the credits</a>.
+  </footer>
+</main>
+</body>
+</html>
