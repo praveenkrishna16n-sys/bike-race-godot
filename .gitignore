@@ -1,0 +1,16 @@
+# Godot's import cache (rebuilt on open)
+.godot/
+# Test screenshots and logs
+shots/
+logs/
+# Build outputs, in case one lands here
+*.apk
+*.apk.idsig
+*.dmg
+*.zip
+*.exe
+# Signing keys never belong in the repo
+*.keystore
+*.jks
+keystore_password.txt
+.DS_Store
