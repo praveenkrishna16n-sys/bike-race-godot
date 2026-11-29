@@ -13,8 +13,10 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
 1. Type your rider name on the home page.
 2. Choose a mode:
    - **PLAY SOLO**: race alone (traffic still runs).
-   - **HOST A RACE**: open a room on your Wi-Fi.
-   - **FIND RACES**: list the rooms on your Wi-Fi and **JOIN** one.
+   - **HOST ON WI-FI**: open a room on your Wi-Fi.
+   - **FIND ON WI-FI**: list the rooms on your Wi-Fi and **JOIN** one.
+   - **No app? Use a browser.** While an app hosts, its lobby shows an address such as `http://192.168.1.20:7080`.
+     Anyone on the same Wi-Fi opens it in a browser and taps **JOIN THE WI-FI RACE**.
 3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. Pick your bike from
    the six on show:
 
@@ -113,9 +115,21 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
 
 The host's game is the referee: race numbers, the grid, lap counting, finish times and the traffic. Every rider
 steers their own bike and sends its position 30 times a second. The host relays the whole race to everyone,
-and other riders are drawn 0.08 s behind so they move smoothly. Rooms are found by a UDP broadcast on port
-**7001**; the race itself uses ENet on UDP port **7000**. This is LAN only: everyone on the same Wi-Fi, running
-the same version.
+and other riders are drawn 0.08 s behind so they move smoothly.
+
+| Port | Use |
+| --- | --- |
+| UDP 7001 | Apps find rooms by broadcast |
+| TCP 7071 | The race itself, over WebSockets (apps and browsers alike) |
+| TCP 7080 | The host app serves the browser version, so browsers can join |
+
+Everyone must be on the same Wi-Fi, running the same version. Browsers can't search the Wi-Fi themselves, so they
+load the game from the host's address. That address is plain `http`, which browsers treat as not secure, so the
+copy the host serves skips Godot's secure-context check and uses the older Web Audio path.
+
+`server/` holds a ready-to-deploy relay for **online** rooms (a Cloudflare Worker; `node test.mjs` checks it
+against `npx wrangler dev`). It isn't deployed: set `ONLINE_SERVER` in `scripts/net.gd` once it has a home, and
+HOST ONLINE / FIND ONLINE appear.
 
 ## Install
 
@@ -126,7 +140,7 @@ Builds go to `../BikeRaceBuild` (see **Builds** below for how to make them):
 | Mac (Apple Silicon) | `LAN-Bike-Race-Mac.dmg` | Drag **LAN Bike Race** to Applications. First launch: right-click → **Open** (not signed with an Apple ID) |
 | Android (64-bit) | `LAN-Bike-Race.apk` | Tap the file, allowing installs from that app if asked |
 | Windows (64-bit) | `LAN-Bike-Race-Windows.zip` | Unzip and run `LAN Bike Race.exe`. SmartScreen: **More info** → **Run anyway**. Allow it through the firewall to host |
-| Web | `web/` folder | Upload to any web host. Solo only: browsers can't send the UDP packets Wi-Fi races use |
+| Web | `web/` folder | Upload to any web host for solo play. To join a Wi-Fi race, open the address the host's lobby shows instead |
 
 ## Run from source
 
@@ -144,6 +158,8 @@ Or open `project.godot` in the Godot 4.7 editor and press Play.
 | `scripts/bike.gd` | Bike physics, lean, wheels, kick leg, head turn, crashes and invincibility, engine and wind sound |
 | `scripts/track.gd` | The three tracks, city and countryside scenery (cards in MultiMeshes), railings, lighting, traffic |
 | `scripts/net.gd` | Home and room flow, Wi-Fi room discovery, the host referee, network sync and smoothing |
+| `scripts/web_host.gd` | While hosting, serves the browser version on port 7080 (game data packed from the app's own copy) |
+| `scripts/relay_peer.gd` | Godot multiplayer over the online relay in `server/` (ready, not deployed) |
 | `scripts/hud.gd` | Everything drawn on screen: menus, lobby, race panel, lights, results, minimap, speedometer, phone buttons |
 | `scripts/catalog.gd` | The six bikes and the credits |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
@@ -170,7 +186,7 @@ lists the compilers it needs. Then run `tools/build_all.sh`, which uses the four
 | Mac (Apple Silicon) | 26 MB dmg, 45 MB installed | Signed ad hoc |
 | Windows (x64) | 26 MB zip | One .exe with the game data inside |
 | Android (arm64) | 29 MB | Signed with `../BikeRaceKeys/bikerace.keystore`. Pass its path, user `bikerace` and password through `GODOT_ANDROID_KEYSTORE_RELEASE_PATH/USER/PASSWORD` |
-| Web | 37 MB folder | Solo only |
+| Web | 37 MB folder | Solo; the apps also carry the browser engine to serve Wi-Fi guests (about +7 MB per download) |
 
 ## Test switches
 

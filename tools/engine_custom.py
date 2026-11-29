@@ -1,5 +1,5 @@
 # Slim Godot engine for LAN Bike Race: only what the game uses. Pass to scons as profile=<this file>.
-# Kept: GDScript, ENet multiplayer, 3D rendering (+ shader compiler on Metal/Vulkan), fonts, basic images, WAV.
+# Kept: GDScript, ENet (Wi-Fi) and WebSocket (online) multiplayer, 3D rendering (+ shader compiler on Metal/Vulkan), fonts, basic images, WAV.
 # Left out: physics, navigation, XR, advanced GUI controls, video, editor importers and other unused modules.
 target = "template_release"
 production = "yes"
@@ -23,3 +23,4 @@ module_text_server_fb_enabled = "yes"
 module_svg_enabled = "yes"
 module_webp_enabled = "yes"
 module_glslang_enabled = "yes"
+module_websocket_enabled = "yes"  # online rooms: every platform talks to the relay server over secure WebSockets

@@ -114,7 +114,8 @@ func _draw() -> void:
 	else:
 		var entries := Net.riders.keys()
 		entries.sort_custom(func(a, b): return Net.riders[a].number < Net.riders[b].number)
-		_panel(20 * s, 20 * s, 520 * s, (146 + 30 * entries.size()) * s)
+		var web_link := WebHost.address() if Net.web_host._server.is_listening() else ""
+		_panel(20 * s, 20 * s, 520 * s, (146 + 30 * entries.size() + (34 if web_link else 0)) * s)
 		_label("RACE LOBBY", 40 * s, 28 * s, 1.1, ACCENT)
 		_label("%s  -  %d/%d riders" % [Net.room_name.left(22), entries.size(), Net.MAX_RIDERS], 40 * s, 62 * s, 0.65, MUTED)
 		# Track and laps: the host (or solo rider) chooses, everyone else sees the choice.
@@ -137,6 +138,8 @@ func _draw() -> void:
 			draw_rect(Rect2(40 * s, y + 5 * s, 14 * s, 14 * s), Catalog.color(r.number))
 			_label("#%d  %s%s" % [r.number, r.name, "  (you)" if mine else ""], 64 * s, y, 0.7, ACCENT if mine else Color.WHITE)
 			_label(Catalog.BIKES[r.get("model", 0)].name, 300 * s, y + 2 * s, 0.6, MUTED)
+		if web_link:  # friends without the app join from any browser on this Wi-Fi
+			_label("In a browser: " + web_link, 40 * s, (146 + 30 * entries.size() + 4) * s, 0.7, ACCENT)
 
 	# ---- Centre: start lights with the starting grid, then results
 	var cx := vw * 0.5
@@ -219,7 +222,7 @@ func _draw_home() -> void:
 	var y := 70 * s
 	_label("LAN BIKE RACE", x, y, 2.4, ACCENT)
 	y += 70 * s
-	_label("Race your friends on the same Wi-Fi", x, y, 0.9, MUTED)
+	_label("Race your friends on the same Wi-Fi, or online", x, y, 0.9, MUTED)
 	y += 60 * s
 	_label("RIDER NAME  (type to change)", x, y, 0.7, MUTED)
 	y += 26 * s
@@ -228,25 +231,37 @@ func _draw_home() -> void:
 	y += 80 * s
 	_button("Solo", "PLAY SOLO", x, y, w)
 	y += 62 * s
-	if OS.has_feature("web"):  # browsers can't send UDP, so Wi-Fi races need an installed app
-		_label("Wi-Fi races need the Mac, Windows or Android app", x, y + 8 * s, 0.7, MUTED)
-		return
-	_button("HostRoom", "HOST A RACE", x, y, w)
-	y += 62 * s
-	_button("FindRooms", "SEARCHING..." if Net.searching else "FIND RACES", x, y, w)
+	if not OS.has_feature("web"):
+		_button("HostRoom", "HOST ON WI-FI", x, y, w)
+		y += 62 * s
+		_button("FindRooms", "SEARCHING..." if Net.searching else "FIND ON WI-FI", x, y, w)
+		y += 62 * s
+	elif not Net.wifi_host.is_empty():  # loaded from a host's address: its race is right here
+		_button("JoinWifi", "JOIN THE WI-FI RACE", x, y, w)
+		y += 62 * s
+	else:  # browsers can't search the Wi-Fi themselves
+		_label("Wi-Fi race? Open the address shown in the host's lobby", x, y + 8 * s, 0.65, MUTED)
+		y += 40 * s
+	if Net.online_ready():
+		_button("HostOnline", "HOST ONLINE", x, y, w)
+		y += 62 * s
+		_button("FindOnline", "SEARCHING..." if Net.searching_online else "FIND ONLINE", x, y, w)
+		y += 62 * s
 	if not Net.status.is_empty():
-		_label(Net.status, x, y + 70 * s, 0.75, MUTED)
+		_label(Net.status, x, y + 8 * s, 0.7, MUTED)
 	var rx := size.x * 0.5
 	var rw := size.x * 0.5 - 80 * s
 	var ry := 170 * s
-	_label("RACES ON THIS WI-FI", rx, ry - 40 * s, 0.9, ACCENT)
-	if Net.rooms.is_empty():
-		_label("Searching..." if Net.searching else "Press FIND RACES to look for rooms", rx, ry, 0.75, MUTED)
-	for i in Net.rooms.size():
-		var room: Dictionary = Net.rooms[i]
+	_label("RACES TO JOIN", rx, ry - 40 * s, 0.9, ACCENT)
+	var list := Net.all_rooms()
+	if list.is_empty():
+		_label("Searching..." if Net.searching or Net.searching_online else "Press a FIND button to look for races", rx, ry, 0.75, MUTED)
+	for i in mini(list.size(), 7):
+		var room: Dictionary = list[i]
 		_panel(rx, ry, rw, 56 * s, 0.7)
-		_label(room.name.left(28), rx + 18 * s, ry + 6 * s, 0.9)
-		_label("%d/%d riders    %s" % [room.players, room.max, room.ip], rx + 18 * s, ry + 32 * s, 0.6, MUTED)
+		_label(str(room.name).left(28), rx + 18 * s, ry + 6 * s, 0.9)
+		var where := ("online  ·  room %s" % room.code) if room.online else ("Wi-Fi  ·  %s" % room.ip)
+		_label("%d/%d riders    %s" % [room.players, room.max, where], rx + 18 * s, ry + 32 * s, 0.6, MUTED)
 		if room.players < room.max:
 			_button("Room%d" % i, "JOIN", rx + rw - 130 * s, ry + 3 * s, 120 * s)
 		else:
@@ -438,6 +453,9 @@ func _click(id: String) -> void:
 		"Solo": Net.play_solo()
 		"HostRoom": Net.host()
 		"FindRooms": Net.find_rooms()
+		"JoinWifi": Net.join_ip(Net.wifi_host, "the Wi-Fi race")
+		"HostOnline": Net.host_online()
+		"FindOnline": Net.find_online()
 		"Leave": Net.leave()
 		"Quit":
 			if Time.get_ticks_msec() / 1000.0 < _quit_armed_until:
@@ -452,6 +470,6 @@ func _click(id: String) -> void:
 		"LapsUp": Net.set_laps(Net.laps + 1)
 		_:
 			if id.begins_with("Room"):
-				Net.join_room(id.substr(4).to_int())
+				Net.join_listed(id.substr(4).to_int())
 			elif id.begins_with("Bike"):
 				Net.bike_model = id.substr(4).to_int()

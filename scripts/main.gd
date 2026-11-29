@@ -1,6 +1,6 @@
 extends Node3D
 ## Builds the world, rides the local bike, shows everyone else's, and runs the chase camera.
-## Test helpers after `--`: --solo --host --find --autojoin --autostart=S --laps=N --track=N --autoride --autokick --touch --bike=N --startat=M
+## Test helpers after `--`: --solo --host --find --autojoin --autostart=S --laps=N --track=N --autoride --autokick --touch --hostonline --joinonline --server=URL --bike=N --startat=M
 ## --name=X --shot=S --shotname=F (saves shots/F.png, default shot, in the project folder after S seconds, then quits).
 
 var track := Track.new()
@@ -74,6 +74,10 @@ func _ready() -> void:
 		Net.host()
 	elif "--find" in _args or "--autojoin" in _args:
 		Net.find_rooms()
+	elif "--hostonline" in _args:
+		Net.host_online()
+	elif "--joinonline" in _args:
+		Net.find_online()
 	if _arg("--startat") != "":
 		bike.place(track.point_at(_arg("--startat").to_float()))
 		_snap_camera()
@@ -92,8 +96,13 @@ func _process(dt: float) -> void:
 	if _autostart >= 0 and _started >= _autostart and Net.is_host():
 		_autostart = -1.0
 		Net.start_race()
-	if "--autojoin" in _args and Net.home and not Net.searching and not (multiplayer.multiplayer_peer is ENetMultiplayerPeer):  # test helper: keep looking until the host is up
+	if "--autojoin" in _args and Net.home and not Net.searching and not (multiplayer.multiplayer_peer is WebSocketMultiplayerPeer):  # test helper: keep looking until the host is up
 		Net.find_rooms()
+	if "--joinonline" in _args and Net.home and not Net.searching_online and not (multiplayer.multiplayer_peer is RelayPeer):
+		if Net.online_rooms.is_empty():
+			Net.find_online()  # test helper: keep looking until the host's room is listed
+		else:
+			Net.join_online(str(Net.online_rooms[0].code))
 	if _shot >= 0 and _started >= _shot:
 		_shot = -1.0
 		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(("res://shots/%s.png" if OS.has_feature("editor") else "user://%s.png") % _arg("--shotname", "shot")))  # packaged apps can't write into res://

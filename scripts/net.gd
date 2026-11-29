@@ -4,13 +4,15 @@ extends Node
 ## race 30 times a second (fine on a trusted LAN, and no prediction fights). Solo play runs the same
 ## referee offline.
 
-const VIEW_DELAY := 0.08     # other riders play this far behind their newest update, so there is always a next point
+var view_delay := 0.08      # other riders play this far behind their newest update (longer online, where lag varies)
+## The online-rooms relay (server/). --server=URL overrides it for testing against a local copy.
+const ONLINE_SERVER := ""  # no host yet: online rooms stay hidden (server/ is ready to deploy)
 
 signal race_started   # a new race: put your bike on its grid slot
 signal entered_room   # hosting, joining or playing solo began
 signal got_knocked(push: Vector3)  # another rider kicked us
 
-const PORT := 7000
+const PORT := 7071  # WebSocket race; not 7000, which macOS AirPlay Receiver holds
 const BEACON_PORT := 7001
 const MAX_RIDERS := 8
 var laps := 3                 # chosen by the host in the lobby (--laps=N for tests)
@@ -26,6 +28,13 @@ var bike_model := 0
 var status := ""
 var rooms: Array[Dictionary] = []   # {name, ip, players, max, seen}
 var searching := false
+var online := false             # in an online room (relay) rather than on the Wi-Fi
+var online_rooms: Array = []    # {code, name, players, max} from the relay's list
+var searching_online := false
+var _list_request := HTTPRequest.new()
+var web_host := WebHost.new()   # serves the browser version while hosting on Wi-Fi
+var wifi_host := ""             # browser only: the Wi-Fi host this page was loaded from
+var _describe_timer := 0.0
 var room_name := ""
 var phase := Phase.LOBBY
 var start_time := 0.0
@@ -45,6 +54,12 @@ var _search_until := 0.0
 
 
 func _ready() -> void:
+	add_child(_list_request)
+	add_child(web_host)
+	if OS.has_feature("web") and str(JavaScriptBridge.eval("location.port")) == str(WebHost.PORT):
+		wifi_host = str(JavaScriptBridge.eval("location.hostname"))  # opened from a host's address: join its race
+	_list_request.timeout = 8.0
+	_list_request.request_completed.connect(_got_online_rooms)
 	multiplayer.peer_disconnected.connect(func(id: int): print("net: peer_disconnected ", id); riders.erase(id))
 	multiplayer.peer_connected.connect(func(id: int): print("net: peer_connected ", id))
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -89,14 +104,15 @@ func play_solo() -> void:
 
 func host() -> void:
 	_fix_name()
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(PORT, MAX_RIDERS - 1)
+	var peer := WebSocketMultiplayerPeer.new()  # WebSockets so browsers can join the Wi-Fi race too
+	var err := peer.create_server(PORT)
 	if err != OK:
 		status = "Could not open a room (%s)" % error_string(err)
 		return
 	_set_peer(peer)
 	solo = false
 	_open_room(player_name + "'s race")
+	web_host.start()
 
 
 func _open_room(room: String) -> void:
@@ -127,18 +143,23 @@ func find_rooms() -> void:
 
 
 func join_room(i: int) -> void:
-	if i < 0 or i >= rooms.size():
-		return
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(rooms[i].ip, PORT)
+	if i >= 0 and i < rooms.size():
+		join_ip(rooms[i].ip, rooms[i].name)
+
+
+func join_ip(ip: String, what := "the race") -> void:
+	_fix_name()
+	var peer := WebSocketMultiplayerPeer.new()
+	var err := peer.create_client("ws://%s:%d" % [ip, PORT])
 	if err != OK:
 		status = "Could not join (%s)" % error_string(err)
 		return
 	_set_peer(peer)
-	status = "Joining %s..." % rooms[i].name
+	status = "Joining %s..." % what
 
 
 func leave() -> void:
+	web_host.stop()
 	_set_peer(OfflineMultiplayerPeer.new())
 	home = true
 	solo = false
@@ -149,9 +170,83 @@ func leave() -> void:
 
 
 func _set_peer(peer: MultiplayerPeer) -> void:
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = peer
+	online = peer is RelayPeer
+	view_delay = 0.15 if online else 0.08
+
+
+# ---------------------------------------------------------------- online rooms (over the internet, via the relay)
+func server_url() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--server="):
+			return a.substr(9)
+	return ONLINE_SERVER
+
+
+func online_ready() -> bool:
+	return not server_url().is_empty()
+
+
+func host_online() -> void:
+	_fix_name()
+	var peer := RelayPeer.new()
+	if peer.host(server_url().replace("http", "ws")) != OK:
+		status = "Couldn't reach the online rooms"
+		return
+	_set_peer(peer)
+	solo = false
+	_open_room(player_name + "'s race")
+	status = "Opening an online room..."
+	peer.room_code.connect(func(code: String):
+		status = "Online room %s" % code  # friends see it under FIND ONLINE
+		peer.describe(room_name, riders.size()))
+
+
+func find_online() -> void:
+	_fix_name()
+	if searching_online:
+		return
+	searching_online = true
+	status = "Looking for online races..."
+	_list_request.request(server_url() + "/rooms")
+
+
+func _got_online_rooms(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	searching_online = false
+	var list = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+	if not list is Array:
+		status = "Couldn't reach the online rooms"
+		return
+	online_rooms = list.filter(func(r): return r is Dictionary and r.has("code"))
+	status = "" if not online_rooms.is_empty() else "No online races right now - host one!"
+
+
+func join_online(code: String) -> void:
+	var peer := RelayPeer.new()
+	if peer.join(server_url().replace("http", "ws"), code) != OK:
+		status = "Couldn't reach the online rooms"
+		return
+	_set_peer(peer)
+	status = "Joining online room %s..." % code
+
+
+## The home page's room list: Wi-Fi rooms first, then online ones.
+func all_rooms() -> Array:
+	var out: Array = []
+	for r in rooms:
+		out.append(r.merged({"online": false}))
+	for r in online_rooms:
+		out.append(r.merged({"online": true}))
+	return out
+
+
+func join_listed(i: int) -> void:
+	if i < rooms.size():
+		join_room(i)
+	elif i - rooms.size() < online_rooms.size():
+		join_online(str(online_rooms[i - rooms.size()].code))
 
 
 func _fail(why: String) -> void:
@@ -281,7 +376,16 @@ func _process(dt: float) -> void:
 			_seen_race = race_id
 			race_started.emit()
 	_send_timer += dt
-	if _send_timer < 1.0 / 30.0 or not (multiplayer.multiplayer_peer is ENetMultiplayerPeer):
+	if online and multiplayer.is_server():
+		if multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+			_fail("Lost the connection to the online room")
+			return
+		_describe_timer -= dt
+		if _describe_timer <= 0:  # keep the room on the list, with its rider count
+			_describe_timer = 5.0
+			(multiplayer.multiplayer_peer as RelayPeer).describe(room_name, riders.size())
+	if _send_timer < 1.0 / 30.0 or multiplayer.multiplayer_peer is OfflineMultiplayerPeer \
+			or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:  # online: until the room opens
 		return
 	_send_timer = 0.0
 	if multiplayer.is_server():
@@ -360,7 +464,7 @@ func sample(id: int, dt: float) -> Array:
 	var snaps: Array = r.get("snaps", [])
 	if snaps.is_empty():
 		return [r.get("pos", Vector3.ZERO), r.get("yaw", 0.0), r.get("speed", 0.0)]
-	var target: float = snaps[-1][0] - VIEW_DELAY
+	var target: float = snaps[-1][0] - view_delay
 	var play: float = r.get("play", target) + dt
 	play = target if absf(play - target) > 0.3 else play + (target - play) * minf(dt * 0.8, 1.0)  # far off: jump; near: drift
 	r.play = play
@@ -394,7 +498,7 @@ func _kicked(push: Vector3) -> void:
 # ---------------------------------------------------------------- rooms on the Wi-Fi
 func _discover() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
-	if not home and not solo and multiplayer.is_server() and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if not home and not solo and multiplayer.is_server() and multiplayer.multiplayer_peer is WebSocketMultiplayerPeer:
 		_beacon_timer -= get_process_delta_time()
 		if _beacon_timer <= 0:  # announce the room once a second
 			_beacon_timer = 1.0

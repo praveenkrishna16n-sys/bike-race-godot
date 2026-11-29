@@ -14,3 +14,6 @@ logs/
 *.jks
 keystore_password.txt
 .DS_Store
+
+# Browser engine copied in by tools/build_all.sh for the host app to serve
+web_client/
