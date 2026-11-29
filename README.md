@@ -71,4 +71,10 @@ godot --headless --path . res://tests/traffic_test.tscn
 godot --headless --path . res://tests/speed_test.tscn
 ```
 
-The first checks that cars stop behind a rider in their lane; the second checks that bikes top out at 110 km/h, with the last stretch slower than the start.
+```bash
+godot --headless --path . res://tests/interp_test.tscn
+```
+
+- **traffic_test:** cars stop behind a rider in their lane.
+- **speed_test:** 150cc acceleration (110 km/h top), and turning that gets much harder at speed.
+- **interp_test:** other riders move evenly even when their packets arrive unevenly.

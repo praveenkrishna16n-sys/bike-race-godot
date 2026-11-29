@@ -4,6 +4,7 @@ extends Node3D
 ## glide to the positions their owners report. Models face +X with the ground at y = 0.
 
 const TOP_SPEED := 30.56  # m/s, 110 km/h
+const GRIP := 7.0  # m/s^2 of sideways grip (about a 35 degree lean): tightest turn radius = speed^2 / GRIP
 
 var local := false
 var model := -1
@@ -169,10 +170,9 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	speed = maxf(speed, -6.0)
 	var frac := absf(speed) / TOP_SPEED
 	_steer = move_toward(_steer, steer, dt * (2.2 if absf(steer) > absf(_steer) else 3.5))  # ease in, settle back a bit quicker
-	var yaw_rate := _steer * deg_to_rad(55.0) * clampf(absf(speed) / 4.0, 0, 1) * (1.0 - 0.45 * frac) * (-1.0 if speed < 0 else 1.0)
+	# Turning is limited by grip, like a real bike: the faster you go, the wider your tightest turn (brake for corners).
+	var yaw_rate := _steer * minf(deg_to_rad(55.0), GRIP / maxf(absf(speed), 0.1)) * clampf(absf(speed) / 4.0, 0, 1) * (-1.0 if speed < 0 else 1.0)
 	rotation.y -= yaw_rate * dt  # steering right turns towards +Z
-	if speed > 3.0:  # a bike sheds speed through a bend (tyre scrub, rolling off): harder and faster turns lose more
-		speed = maxf(speed - 0.25 * absf(yaw_rate) * speed * dt, 3.0)
 	var fwd := global_basis.x
 	position += fwd * speed * dt + knock * dt
 	knock = knock.move_toward(Vector3.ZERO, 14.0 * dt)

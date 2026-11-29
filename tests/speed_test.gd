@@ -1,6 +1,6 @@
 extends Node
 ## Run: godot --headless --path . res://tests/speed_test.tscn
-## Self-check: a 150cc feel: tops out at 110 km/h, 0-60 takes a few seconds, and the top end is slower still.
+## Self-check: a 150cc feel (110 km/h top, 0-60 in a few seconds), and turning that gets harder with speed.
 func _ready():
 	var track := Track.new()
 	add_child(track)
@@ -24,12 +24,17 @@ func _ready():
 	assert(absf(bike.speed * 3.6 - 110.0) < 1.0, "tops out at 110")
 	assert(t100 - t60 > t60, "60-100 takes longer than 0-60")
 	assert(t60 > 4.0 and t60 < 7.0, "0-60 like a 150cc, not a race bike")
-	# Holding full lock: the bike settles far below top speed.
-	for i in 1200:
-		bike.position = track.point_at(100).origin
-		bike.rotation = track.point_at(100).basis.get_euler()
-		bike.ride(1.0 / 60.0, 1.0, 1.0, track)
-	print("full lock steady speed %.1f km/h" % (bike.speed * 3.6))
-	assert(bike.speed * 3.6 < 75.0 and bike.speed * 3.6 > 35.0, "bends cost speed, but not all of it")
+	# Full lock at walking pace turns tight; at top speed the same input barely bends (grip limit), like a real bike.
+	var radius := func(v: float) -> float:
+		bike.speed = v
+		bike.rotation.y = 0.0
+		for k in 60:  # one second, holding speed, full lock (the handlebar eases in first)
+			bike.speed = v
+			bike.ride(1.0 / 60.0, 0.0, 1.0, track)
+		return v / maxf(absf(bike.rotation.y), 1e-3)
+	var slow: float = radius.call(8.0)
+	var fast: float = radius.call(30.0)
+	print("full-lock turn radius: %.0f m at 29 km/h, %.0f m at 108 km/h" % [slow, fast])
+	assert(fast > 5.0 * slow and fast > 100.0, "turning gets much harder at speed")
 	print("SPEED OK")
 	get_tree().quit()

@@ -4,7 +4,7 @@ extends Node
 ## race 30 times a second (fine on a trusted LAN, and no prediction fights). Solo play runs the same
 ## referee offline.
 
-const VIEW_DELAY := 0.07     # other riders are drawn this far in the past: two packets back, so always smooth
+const VIEW_DELAY := 0.08     # other riders play this far behind their newest update, so there is always a next point
 
 signal race_started   # a new race: put your bike on its grid slot
 signal entered_room   # hosting, joining or playing solo began
@@ -352,13 +352,19 @@ static func _snap(r: Dictionary, t: float, pos: Vector3, yaw: float, speed: floa
 		snaps.pop_front()
 
 
-## Where another rider was at race time t: blended between the two snapshots around t, so their bike moves
-## smoothly however unevenly packets arrive. Past the newest snapshot it carries on along their heading briefly.
-func sample(id: int, t: float) -> Array:
+## Where to draw another rider this frame. Each rider has a playback clock that runs at real time just behind
+## their newest update, only nudged gently to stay in step, so uneven packet arrival and clock corrections never
+## show up as jerks. The position is blended between the two snapshots around that clock.
+func sample(id: int, dt: float) -> Array:
 	var r: Dictionary = riders.get(id, {})
 	var snaps: Array = r.get("snaps", [])
 	if snaps.is_empty():
 		return [r.get("pos", Vector3.ZERO), r.get("yaw", 0.0), r.get("speed", 0.0)]
+	var target: float = snaps[-1][0] - VIEW_DELAY
+	var play: float = r.get("play", target) + dt
+	play = target if absf(play - target) > 0.3 else play + (target - play) * minf(dt * 0.8, 1.0)  # far off: jump; near: drift
+	r.play = play
+	var t := play
 	if t <= snaps[0][0]:
 		return [snaps[0][1], snaps[0][2], snaps[0][3]]
 	for i in range(snaps.size() - 1, 0, -1):
