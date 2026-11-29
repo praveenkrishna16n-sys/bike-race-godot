@@ -455,8 +455,8 @@ func car_at(car: Dictionary) -> Array:
 	return [Transform3D(Basis(Vector3.UP, yaw_of(fr[1])), fr[0] + fr[2] * ((car.lane - 1) * LANE_WIDTH)), d < 100 or d > length - 60]
 
 
-## Push direction away from the car the point is inside, or Vector3.ZERO; rear_end is true when the car came
-## up from behind (the rider is ahead of its middle), which only nudges the rider instead of crashing them.
+## [push direction away from the car the point is inside (or Vector3.ZERO), rear_end (the car came up from
+## behind: the rider is ahead of its middle), the car's velocity].
 func traffic_push(p: Vector3) -> Array:
 	for car in cars:
 		var at := car_at(car)
@@ -466,8 +466,8 @@ func traffic_push(p: Vector3) -> Array:
 		if absf(local.x) < car.half_len + 0.3 and absf(local.z) < car.half_wid + 0.4:
 			var away: Vector3 = p - (at[0] as Transform3D).origin
 			away.y = 0
-			return [away.normalized(), local.x > 0]
-	return [Vector3.ZERO, false]
+			return [away.normalized(), local.x > 0, (at[0] as Transform3D).basis.x * float(car.v)]
+	return [Vector3.ZERO, false, Vector3.ZERO]
 
 
 ## Host (or solo): drive the traffic. Each car keeps its lane speed but brakes, and stops if it has to,

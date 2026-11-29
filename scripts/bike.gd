@@ -4,6 +4,7 @@ extends Node3D
 ## glide to the positions their owners report. Models face +X with the ground at y = 0.
 
 const TOP_SPEED := 30.56  # m/s, 110 km/h
+const SOFT_HIT := 13.9  # m/s (50 km/h): hitting a car slower than this only bumps, faster crashes
 const GRIP := 4.5  # m/s^2 of sideways grip: tightest turn radius = speed^2 / GRIP (about 210 m at top speed)
 
 var local := false
@@ -226,8 +227,13 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	if _clock() >= invincible_until:
 		var hit := track.traffic_push(position)
 		var push: Vector3 = hit[0]
+		var closing: float = (fwd * speed - (hit[2] as Vector3)).length()  # how fast we meet the car
 		if push != Vector3.ZERO and hit[1]:  # a car caught us from behind: shoved clear, no crash
 			position += push * 0.3
+		elif push != Vector3.ZERO and closing < SOFT_HIT:  # a slow knock: bounce off and slow down, no crash
+			position += push * 0.4
+			speed *= 0.5
+			bump(clampf(closing / SOFT_HIT, 0.3, 1.0))
 		elif push != Vector3.ZERO:
 			crash(clampf(absf(speed) / 15.0, 0.3, 1.0))
 			speed *= 0.15
