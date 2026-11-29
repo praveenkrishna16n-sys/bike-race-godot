@@ -18,6 +18,7 @@ const ENGINE_RPM := {"Four": [1700, 4600, 8200, 12000], "Twin": [1300, 3400, 580
 const KICK_TIME := 0.45
 
 var _lean := 0.0
+var _steer := 0.0  # the handlebar: follows the input over a fraction of a second, not instantly
 var _last_yaw := 0.0
 var _front_angle := 0.0
 var _rear_angle := 0.0
@@ -156,10 +157,10 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	var max_speed := TOP_SPEED * 0.45 if absf(at.y) > Track.HALF + 1.0 else TOP_SPEED  # off the tarmac bleeds speed
 	if throttle > 0:
 		var x := clampf(speed / (TOP_SPEED * 1.03), 0, 1)
-		speed += 8.0 * throttle * dt * (1.0 - x * x * x)  # strong pull-away that fades hard near the top
+		speed += 3.6 * throttle * dt * (1.0 - x * x)  # a 150cc commuter: 0-60 in ~5 s, 0-100 in ~12 s, 110 after ~18 s
 
 	elif throttle < 0:
-		speed += (16.0 if speed > 0 else 5.0) * throttle * dt
+		speed += (9.0 if speed > 0 else 4.0) * throttle * dt
 	else:
 		speed -= signf(speed) * minf(absf(speed), 3.5 * dt)
 	speed = minf(speed, TOP_SPEED) if throttle >= 0 else speed
@@ -167,7 +168,8 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 		speed = maxf(max_speed, speed - 25.0 * dt)
 	speed = maxf(speed, -6.0)
 	var frac := absf(speed) / TOP_SPEED
-	var yaw_rate := steer * deg_to_rad(65.0) * clampf(absf(speed) / 4.0, 0, 1) * (1.0 - 0.45 * frac) * (-1.0 if speed < 0 else 1.0)
+	_steer = move_toward(_steer, steer, dt * (2.2 if absf(steer) > absf(_steer) else 3.5))  # ease in, settle back a bit quicker
+	var yaw_rate := _steer * deg_to_rad(55.0) * clampf(absf(speed) / 4.0, 0, 1) * (1.0 - 0.45 * frac) * (-1.0 if speed < 0 else 1.0)
 	rotation.y -= yaw_rate * dt  # steering right turns towards +Z
 	var fwd := global_basis.x
 	position += fwd * speed * dt + knock * dt
@@ -218,10 +220,10 @@ static func _clock() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 
-## Other riders: glide to where their owner says they are.
-func follow(dt: float, pos: Vector3, yaw: float, reported_speed: float) -> void:
-	position = pos if position.distance_to(pos) > 20.0 else position.lerp(pos, clampf(dt * 12.0, 0, 1))
-	rotation.y = lerp_angle(rotation.y, yaw, clampf(dt * 12.0, 0, 1))
+## Other riders: placed where Net.sample says they were a moment ago (smoothly blended).
+func follow(pos: Vector3, yaw: float, reported_speed: float) -> void:
+	position = pos
+	rotation.y = yaw
 	speed = reported_speed
 
 

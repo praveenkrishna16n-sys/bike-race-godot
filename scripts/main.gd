@@ -15,6 +15,7 @@ var _autostart := -1.0
 var _shot := -1.0
 var _started := 0.0
 var _kick_ready := 0.0
+var _cam_yaw := 0.0  # the camera swings round after the bike instead of snapping with it
 
 
 func _arg(key: String, fallback := "") -> String:
@@ -68,6 +69,12 @@ func _ready() -> void:
 	if _arg("--startat") != "":
 		bike.place(track.point_at(_arg("--startat").to_float()))
 		_snap_camera()
+
+
+## Phones keep apps alive in the background (engine still running): leaving the game closes it for good.
+func _notification(what: int) -> void:
+	if OS.has_feature("mobile") and what == NOTIFICATION_APPLICATION_PAUSED:
+		get_tree().quit()
 
 
 func _process(dt: float) -> void:
@@ -135,7 +142,8 @@ func _process(dt: float) -> void:
 				others[id] = b
 			var other: Bike = others[id]
 			other.set_model(r.model)
-			other.follow(dt, r.pos, r.yaw, r.speed)
+			var seen: Array = Net.sample(id, Net.now() - Net.VIEW_DELAY)
+			other.follow(seen[0], seen[1], seen[2])
 			other.remote_kick(r.get("kick", 0.0))
 			other.animate(dt)
 
@@ -156,7 +164,7 @@ func _brawl(dt: float, steer: float) -> void:
 		if id == Net.my_id():
 			continue
 		var r: Dictionary = Net.riders[id]
-		var rel: Vector3 = r.pos - bike.position
+		var rel: Vector3 = (Net.sample(id, Net.now() - Net.VIEW_DELAY)[0] as Vector3) - bike.position  # hit what you see
 		var ahead := rel.dot(fwd)
 		var side := rel.dot(right)
 		if absf(ahead) < 1.6 and absf(side) < 0.9:  # bikes touching: shove apart, the slower rider is the one hit
@@ -188,16 +196,18 @@ func _switch_track() -> void:
 
 
 func _camera_target() -> Transform3D:
-	var fwd := bike.global_basis.x
+	var fwd := Basis(Vector3.UP, _cam_yaw).x
 	var eye := bike.position - fwd * 6.2 + Vector3.UP * 3.2  # high and back, looking down on the brawl
 	return Transform3D(Basis(), eye).looking_at(bike.position + fwd * 5.0 + Vector3.UP * 0.4)
 
 
 func _snap_camera() -> void:
+	_cam_yaw = bike.rotation.y
 	camera.transform = _camera_target()
 
 
 func _follow_camera(dt: float) -> void:
+	_cam_yaw = lerp_angle(_cam_yaw, bike.rotation.y, clampf(dt * 4.0, 0, 1))
 	var goal := _camera_target()
 	var k := clampf(dt * 14.0, 0, 1)
 	camera.transform = camera.transform.interpolate_with(goal, k)

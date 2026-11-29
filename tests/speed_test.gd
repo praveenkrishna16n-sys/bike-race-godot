@@ -1,10 +1,11 @@
 extends Node
 ## Run: godot --headless --path . res://tests/speed_test.tscn
-## Self-check: full throttle tops out at 110 km/h, and the last stretch takes far longer than the first.
+## Self-check: a 150cc feel: tops out at 110 km/h, 0-60 takes a few seconds, and the top end is slower still.
 func _ready():
 	var track := Track.new()
 	add_child(track)
 	Net.play_solo()
+	Net.phase = Net.Phase.RACING  # bikes only ride in a race
 	var bike := Bike.new()
 	bike.local = true
 	add_child(bike)
@@ -22,5 +23,6 @@ func _ready():
 	print("0-60 %.1fs  0-100 %.1fs  top %.1f km/h" % [t60, t100, bike.speed * 3.6])
 	assert(absf(bike.speed * 3.6 - 110.0) < 1.0, "tops out at 110")
 	assert(t100 - t60 > t60, "60-100 takes longer than 0-60")
+	assert(t60 > 4.0 and t60 < 7.0, "0-60 like a 150cc, not a race bike")
 	print("SPEED OK")
 	get_tree().quit()

@@ -1,8 +1,10 @@
 extends Node
 ## Menu flow, rooms on the Wi-Fi and the race. The host (peer 1) referees: race numbers, grid, laps and
 ## results. Every rider simulates their own bike and streams it to the host, which relays the whole
-## race 20 times a second (fine on a trusted LAN, and no prediction fights). Solo play runs the same
+## race 30 times a second (fine on a trusted LAN, and no prediction fights). Solo play runs the same
 ## referee offline.
+
+const VIEW_DELAY := 0.07     # other riders are drawn this far in the past: two packets back, so always smooth
 
 signal race_started   # a new race: put your bike on its grid slot
 signal entered_room   # hosting, joining or playing solo began
@@ -261,12 +263,12 @@ func _referee() -> void:
 
 
 # ---------------------------------------------------------------- sync
-## The local bike reports itself every frame; it is relayed at 20 Hz.
+## The local bike reports itself every frame; it is relayed at 30 Hz.
 func report(pos: Vector3, yaw: float, speed: float, model: int, kick_side: float) -> void:
 	var r: Dictionary = riders.get(my_id(), {})
 	if r.is_empty():
 		return
-	r.merge({"pos": pos, "yaw": yaw, "speed": speed, "model": model, "kick": kick_side}, true)
+	r.merge({"pos": pos, "yaw": yaw, "speed": speed, "model": model, "kick": kick_side, "t": now()}, true)
 
 
 func _process(dt: float) -> void:
@@ -279,18 +281,18 @@ func _process(dt: float) -> void:
 			_seen_race = race_id
 			race_started.emit()
 	_send_timer += dt
-	if _send_timer < 0.05 or not (multiplayer.multiplayer_peer is ENetMultiplayerPeer):
+	if _send_timer < 1.0 / 30.0 or not (multiplayer.multiplayer_peer is ENetMultiplayerPeer):
 		return
 	_send_timer = 0.0
 	if multiplayer.is_server():
 		var packed := {}
 		for id in riders:
 			var r: Dictionary = riders[id]
-			packed[id] = [r.name, r.number, r.model, r.lap, r.progress, r.finish, r.best, r.grid, r.pos, r.yaw, r.speed, r.kick]
+			packed[id] = [r.name, r.number, r.model, r.lap, r.progress, r.finish, r.best, r.grid, r.pos, r.yaw, r.speed, r.kick, r.get("t", now())]
 		_state.rpc(now(), phase, start_time, race_id, room_name, packed, track.car_distances() if track else PackedFloat32Array(), track_id, laps)
 	elif not me().is_empty():
 		var r := me()
-		_bike.rpc_id(1, r.pos, r.yaw, r.speed, r.model, r.get("kick", 0.0))
+		_bike.rpc_id(1, r.pos, r.yaw, r.speed, r.model, r.get("kick", 0.0), r.get("t", now()))
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -303,17 +305,19 @@ func _hello(rider_name: String, model: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _bike(pos: Vector3, yaw: float, speed: float, model: int, kick_side: float) -> void:
+func _bike(pos: Vector3, yaw: float, speed: float, model: int, kick_side: float, t: float) -> void:
 	var r: Dictionary = riders.get(multiplayer.get_remote_sender_id(), {})
 	if multiplayer.is_server() and not r.is_empty():
-		r.merge({"pos": pos, "yaw": yaw, "speed": speed, "model": clampi(model, 0, Catalog.BIKES.size() - 1), "kick": clampf(kick_side, -1, 1)}, true)
+		r.merge({"pos": pos, "yaw": yaw, "speed": speed, "model": clampi(model, 0, Catalog.BIKES.size() - 1), "kick": clampf(kick_side, -1, 1), "t": t}, true)
+		_snap(r, t, pos, yaw, speed)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _state(host_now: float, host_phase: int, host_start: float, host_race: int, room: String, packed: Dictionary, cars: PackedFloat32Array, host_track: int, host_laps: int) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
-	_clock_offset = host_now - Time.get_ticks_msec() / 1000.0
+	var offset := host_now - Time.get_ticks_msec() / 1000.0
+	_clock_offset = offset if absf(offset - _clock_offset) > 0.5 else lerpf(_clock_offset, offset, 0.05)  # steady clock, not packet jitter
 	phase = host_phase as Phase
 	start_time = host_start
 	track_id = clampi(host_track, 0, Track.TRACKS.size() - 1)
@@ -331,9 +335,41 @@ func _state(host_now: float, host_phase: int, host_start: float, host_race: int,
 		r.merge({"name": p[0], "number": p[1], "lap": p[3], "progress": p[4], "finish": p[5], "best": p[6], "grid": p[7]}, true)
 		if id != mine or not r.has("pos"):  # our own bike is simulated here
 			r.merge({"model": p[2], "pos": p[8], "yaw": p[9], "speed": p[10], "kick": p[11]}, true)
+			if id != mine:
+				_snap(r, p[12], p[8], p[9], p[10])
 	if host_race != _seen_race:
 		_seen_race = host_race
 		race_started.emit()
+
+
+## Keep a short, time-ordered history of where another rider was, stamped with the race clock when they sent it.
+static func _snap(r: Dictionary, t: float, pos: Vector3, yaw: float, speed: float) -> void:
+	var snaps: Array = r.get_or_add("snaps", [])
+	if not snaps.is_empty() and t <= snaps[-1][0]:
+		return  # late or repeated packet
+	snaps.append([t, pos, yaw, speed])
+	if snaps.size() > 20:
+		snaps.pop_front()
+
+
+## Where another rider was at race time t: blended between the two snapshots around t, so their bike moves
+## smoothly however unevenly packets arrive. Past the newest snapshot it carries on along their heading briefly.
+func sample(id: int, t: float) -> Array:
+	var r: Dictionary = riders.get(id, {})
+	var snaps: Array = r.get("snaps", [])
+	if snaps.is_empty():
+		return [r.get("pos", Vector3.ZERO), r.get("yaw", 0.0), r.get("speed", 0.0)]
+	if t <= snaps[0][0]:
+		return [snaps[0][1], snaps[0][2], snaps[0][3]]
+	for i in range(snaps.size() - 1, 0, -1):
+		var a: Array = snaps[i - 1]
+		var b: Array = snaps[i]
+		if t >= a[0] and t <= b[0]:
+			var k: float = (t - a[0]) / maxf(b[0] - a[0], 1e-4)
+			return [(a[1] as Vector3).lerp(b[1], k), lerp_angle(a[2], b[2], k), lerpf(a[3], b[3], k)]
+	var last: Array = snaps[-1]
+	var ahead := minf(t - last[0], 0.15)
+	return [last[1] + Basis(Vector3.UP, last[2]).x * last[3] * ahead, last[2], last[3]]
 
 
 ## Kick rider id. Goes straight to their game (the host relays it); they apply it to their own bike.
