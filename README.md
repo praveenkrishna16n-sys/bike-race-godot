@@ -4,6 +4,8 @@ A motorcycle race for friends on the same Wi-Fi, made with Godot 4.7. Up to 8 ri
 through town and countryside, real traffic to weave through, and a bit of trolling: kick your rivals off line.
 It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at about 25-30 MB per download.
 
+**[Website and downloads](https://praveenkrishna16n-sys.github.io/bike-race-godot/)** · **[Play in your browser](https://praveenkrishna16n-sys.github.io/bike-race-godot/play/)** · **[Latest release](https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest)**
+
 ## The race
 
 ### Getting a race going
