@@ -3,6 +3,8 @@ config_version=5
 
 [application]
 
+config/icon="res://assets/ui/icon.png"
+
 config/name="LAN Bike Race"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")

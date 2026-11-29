@@ -26,6 +26,7 @@ on-screen pads.
 | `scripts/net.gd` | Home and room flow, Wi-Fi room discovery (UDP 7001), ENet race (UDP 7000), host referee |
 | `scripts/hud.gd` | Everything drawn on screen |
 | `scripts/catalog.gd` | The six bikes and the credits |
+| `tools/make_icon.py` | Blender script that renders the app icon (rounded tile, plus Android adaptive layers) |
 | `tools/make_music.py` | Blender-Python script that synthesizes the calm menu music (53 s seamless loop) |
 | `tools/make_engine_sounds.py` | Blender-Python script that synthesizes the engine: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
 | `tools/decimate.py` | Blender script that cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
