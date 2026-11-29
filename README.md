@@ -1,46 +1,181 @@
-# LAN Bike Race (Godot 4)
+# LAN Bike Race
 
-The motorcycle racing game from `../BikeRaceUE`, ported to Godot 4.7 so it's small and runs on phones.
-Same game: home page, PLAY SOLO, HOST A RACE or FIND RACES on the same Wi-Fi, lobby with race numbers,
-six bikes to pick, a choice of three tracks (Downtown Loop, Riverside Sprint, Hill Country) and 1–10 laps, picked by the host in the lobby, on city + countryside loops with three one-way lanes and traffic,
-3 s of invincibility after a crash, troll brawling (bikes top out at 86 km/h; ram a slower rider
-to send them flying, or kick the nearest rider with **SPACE** / gamepad X / the KICK pad), start lights with the starting grid, and results with gaps and best laps.
+A motorcycle race for friends on the same Wi-Fi, made with Godot 4.7. Up to 8 riders, six bikes, three tracks
+through town and countryside, real traffic to weave through, and a bit of trolling: kick your rivals off line.
+It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at about 25-30 MB per download.
 
-## Run it
+## The race
+
+### Getting a race going
+
+1. Type your rider name on the home page.
+2. Choose a mode:
+   - **PLAY SOLO**: race alone (traffic still runs).
+   - **HOST A RACE**: open a room on your Wi-Fi.
+   - **FIND RACES**: list the rooms on your Wi-Fi and **JOIN** one.
+3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. Pick your bike from
+   the six on show:
+
+   | Bike | Engine sound |
+   | --- | --- |
+   | Grand Prix | Four-cylinder |
+   | Superbike 750 | Four-cylinder |
+   | Naked Triple | Four-cylinder |
+   | Street 125 | Twin |
+   | Enduro | Twin |
+   | Classic 750 | Four-cylinder |
+
+4. The host (or the solo rider) picks the **track** and the number of **laps** (1-10, 3 by default):
+
+   | Track | Length | Character |
+   | --- | --- | --- |
+   | Downtown Loop | 2.8 km | A long city section, then countryside |
+   | Riverside Sprint | 1.9 km | Short, half town, half country |
+   | Hill Country | 3.0 km | Almost all countryside |
+
+5. The host presses **START RACE**. The grid is drawn at random for the first race; after that it follows the
+   previous race's finishing order. Three red lights come on, one a second, then **GO**. You can't move before GO.
+
+### Riding
+
+- **Controls:**
+
+  | | Throttle / brake | Steer | Kick |
+  | --- | --- | --- | --- |
+  | Keyboard | W / S or the arrow keys | A / D or the arrow keys | SPACE |
+  | Gamepad | Right / left trigger | Left stick | X |
+  | Phone | On-screen GAS / BRAKE | On-screen arrows | KICK |
+
+- **A 150cc feel:** 0-60 km/h in about 5 s, 0-100 in about 12 s, and a top speed of 110 km/h that takes a long
+  time to reach.
+- **Corners:** turning is limited by grip, like a real bike. Full lock at walking pace turns a tight circle, but
+  at 108 km/h it's a 200 m arc, and the handlebar tips in more slowly the faster you go. Brake before sharp
+  bends.
+- **Off the tarmac** your top speed drops to under half.
+- **Barriers:** railings line the city kerbs and guard rails line the countryside.
+  - Glancing off a barrier scrapes some speed off.
+  - Riding straight into one is a crash.
+
+### Traffic
+
+- About one car every 90 m, in three one-way lanes. Each lane has its own speed: fast on the left, slow on the
+  right.
+- There's no traffic from 60 m before the start line to 100 m after it, so the start is clean.
+- **Cars brake and stop behind riders in their lane.** A car that catches you from behind only nudges you.
+- **Running into a car:**
+  - Closing speed **under 50 km/h** (your speed relative to the car): you bounce off and lose half your speed.
+  - **50 km/h or more:** you crash.
+- **After a crash** you're invincible for 3 s and your bike blinks. You ride through traffic, and you can't
+  crash or be kicked again until it stops.
+
+### Bumping and kicking other riders
+
+- **Bikes never crash into each other.** They bump:
+
+  | Contact | Speed kept |
+  | --- | --- |
+  | Nose to tail | Bike behind keeps 55%, bike in front keeps 88% |
+  | Side by side | Both keep 80% |
+
+- **Kicking:** the rider kicks towards the side the nearest rider is on. The leg winds up, snaps out sideways
+  and pulls back.
+  - **It only lands if the boot actually reaches the other bike.** A kick into thin air does nothing.
+  - A kicked rider is thrown sideways and drops to about a third of their speed, then gets the 3 s of
+    invincibility.
+  - You can kick again 0.8 s later.
+- Riders **turn their heads** towards the nearest rider within 12 m.
+
+### Laps, finish and results
+
+- The grid is behind the line, so crossing it the first time starts lap 1.
+- Riding back over the line can't count a fake lap.
+- After your last lap you stop accelerating and brake gently to a halt.
+- The panel top left shows your **lap**, **position** and **time**, with a live leaderboard under it. The minimap
+  shows every rider in their number colour.
+- **Results** show:
+  - the winner's time
+  - everyone else's **gap** to the winner
+  - each rider's **best lap**, with the fastest of the race in purple
+  - podium colours for the top three
+- From the results the host can start another race (the grid follows this finishing order), and everyone can
+  change bike.
+
+### Leaving
+
+- **QUIT RACE** (top right, mid-race) takes you back to the home page. Tap it twice within 3 s, so a stray
+  touch can't end your race.
+- When the **host** quits or closes the room, the race ends for everyone.
+- On phones the game closes completely when you leave the app.
+
+### How multiplayer works
+
+The host's game is the referee: race numbers, the grid, lap counting, finish times and the traffic. Every rider
+steers their own bike and sends its position 30 times a second. The host relays the whole race to everyone,
+and other riders are drawn 0.08 s behind so they move smoothly. Rooms are found by a UDP broadcast on port
+**7001**; the race itself uses ENet on UDP port **7000**. This is LAN only: everyone on the same Wi-Fi, running
+the same version.
+
+## Install
+
+Builds go to `../BikeRaceBuild` (see **Builds** below for how to make them):
+
+| Device | File | How |
+| --- | --- | --- |
+| Mac (Apple Silicon) | `LAN-Bike-Race-Mac.dmg` | Drag **LAN Bike Race** to Applications. First launch: right-click → **Open** (not signed with an Apple ID) |
+| Android (64-bit) | `LAN-Bike-Race.apk` | Tap the file, allowing installs from that app if asked |
+| Windows (64-bit) | `LAN-Bike-Race-Windows.zip` | Unzip and run `LAN Bike Race.exe`. SmartScreen: **More info** → **Run anyway**. Allow it through the firewall to host |
+| Web | `web/` folder | Upload to any web host. Solo only: browsers can't send the UDP packets Wi-Fi races use |
+
+## Run from source
 
 ```bash
 godot --path ~/Downloads/Claude-dev/BikeRaceGodot
 ```
 
-Or open `project.godot` in the Godot editor and press Play. Keys: **W/S** or arrows for throttle and
-brake, **A/D** or arrows to steer, **SPACE** to kick. Gamepads work (triggers and left stick). On phones, use the
-on-screen pads.
+Or open `project.godot` in the Godot 4.7 editor and press Play.
 
 ## Files
 
 | File | What it does |
 | --- | --- |
-| `scripts/main.gd` | Builds the world, rides your bike, shows the other riders, chase camera, test switches |
-| `scripts/bike.gd` | Bike physics, lean, wheels, crash and invincibility, engine and wind sound |
-| `scripts/track.gd` | Road, city and countryside scenery (cards in MultiMeshes), lighting, traffic |
-| `scripts/net.gd` | Home and room flow, Wi-Fi room discovery (UDP 7001), ENet race (UDP 7000), host referee |
-| `scripts/hud.gd` | Everything drawn on screen |
+| `scripts/main.gd` | Builds the world, rides your bike, shows the other riders, bumps and kicks, chase camera, music, test switches |
+| `scripts/bike.gd` | Bike physics, lean, wheels, kick leg, head turn, crashes and invincibility, engine and wind sound |
+| `scripts/track.gd` | The three tracks, city and countryside scenery (cards in MultiMeshes), railings, lighting, traffic |
+| `scripts/net.gd` | Home and room flow, Wi-Fi room discovery, the host referee, network sync and smoothing |
+| `scripts/hud.gd` | Everything drawn on screen: menus, lobby, race panel, lights, results, minimap, speedometer, phone buttons |
 | `scripts/catalog.gd` | The six bikes and the credits |
-| `tools/make_icon.py` | Blender script that renders the app icon (rounded tile, plus Android adaptive layers) |
-| `tools/make_music.py` | Blender-Python script that synthesizes the calm menu music (53 s seamless loop) |
-| `tools/make_engine_sounds.py` | Blender-Python script that synthesizes the engine: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
-| `tools/decimate.py` | Blender script that cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
 | `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
-| `tools/slim_torso.py` | Blender script that slims each rider's upper body so the head shows from behind |
-| `tools/split_head.py` | Blender script that splits each rider's helmet off at the neck, so the head can turn |
+| `tools/make_engine_sounds.py` | Synthesizes the engines: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
+| `tools/make_music.py` | Synthesizes the calm menu music (53 s seamless loop) |
+| `tools/make_icon.py` | Renders the app icon (rounded tile, plus Android adaptive layers) |
+| `tools/decimate.py` | Cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
+| `tools/split_head.py` | Splits each rider's helmet off at the neck, so the head can turn |
+| `tools/slim_torso.py` | Slims each rider's upper body so the head shows from behind |
 | `tools/dedupe_textures.py` | Moves textures out of the GLBs into `assets/bikes/textures`, each one once, at most 512 px |
+
+The `tools/*.py` scripts run in Blender (`blender -b --factory-startup --python tools/<script>.py -- <folder>`),
+except `dedupe_textures.py`, which is plain Python.
+
+## Builds
+
+Builds use slim engines compiled from Godot 4.7.2 source with only the features this game needs: no physics,
+navigation, VR, video or editor importers. Build them once with `tools/build_engines.sh`; it takes 2-3 hours and
+lists the compilers it needs. Then run `tools/build_all.sh`, which uses the four presets in `export_presets.cfg`:
+
+| Build | Size | Notes |
+| --- | --- | --- |
+| Mac (Apple Silicon) | 26 MB dmg, 45 MB installed | Signed ad hoc |
+| Windows (x64) | 26 MB zip | One .exe with the game data inside |
+| Android (arm64) | 29 MB | Signed with `../BikeRaceKeys/bikerace.keystore`. Pass its path, user `bikerace` and password through `GODOT_ANDROID_KEYSTORE_RELEASE_PATH/USER/PASSWORD` |
+| Web | 37 MB folder | Solo only |
 
 ## Test switches
 
-Arguments after `--`: `--solo`, `--host`, `--find`, `--autojoin`, `--autostart=S`, `--laps=N`, `--track=N`, `--autoride`, `--autokick`, `--touch` (phone buttons),
-`--bike=N`, `--startat=M` (metres into the lap), `--name=X`, `--shot=S` and `--shotname=F` (saves
-`shots/F.png` after S seconds, prints fps and standings, then quits).
+Arguments after `--`: `--solo`, `--host`, `--find`, `--autojoin`, `--autostart=S`, `--laps=N`, `--track=N`,
+`--autoride`, `--autokick`, `--touch` (phone buttons), `--bike=N`, `--startat=M` (metres into the lap),
+`--name=X`, `--shot=S` and `--shotname=F` (saves `shots/F.png` after S seconds, prints fps and standings, then
+quits).
 
 A two-window LAN race on one machine:
 
@@ -48,21 +183,6 @@ A two-window LAN race on one machine:
 godot --path . -- --host --name=HOST --autostart=15 --autoride --shot=60 --shotname=host &
 godot --path . -- --autojoin --name=GUEST --autoride --shot=55 --shotname=guest
 ```
-
-## Credits
-
-Bike and rider models are CC BY 4.0. Their authors are listed in `CREDITS.md` and shown in the game under the bike picker.
-
-## Builds
-
-Builds use slim engines compiled from Godot 4.7.2 source with only the features this game needs (no physics, navigation, VR, video or editor importers). Build them once with `tools/build_engines.sh` (2-3 hours; it lists the compilers it needs), then run `tools/build_all.sh`. It uses the four presets in `export_presets.cfg` and writes to `../BikeRaceBuild`:
-
-| Build | File | Notes |
-| --- | --- | --- |
-| Mac (Apple Silicon) | `LAN-Bike-Race-Mac.dmg` | Godot ships only a universal Mac template: export it, then `lipo -thin arm64`, `codesign -s -` and `hdiutil create`. Unsigned, so the first launch needs right-click → Open |
-| Windows (x64) | `LAN-Bike-Race-Windows.zip` | One .exe with the game data embedded. Windows asks to allow it through the firewall the first time it hosts |
-| Android (arm64) | `LAN-Bike-Race.apk` | Signed with `../BikeRaceKeys/bikerace.keystore`. Pass its path, user `bikerace` and password through `GODOT_ANDROID_KEYSTORE_RELEASE_PATH/USER/PASSWORD` |
-| Web | `web/` folder | Solo only: browsers can't send the UDP packets Wi-Fi races use. Serve the folder from any web host |
 
 ## Tests
 
@@ -78,6 +198,12 @@ godot --headless --path . res://tests/speed_test.tscn
 godot --headless --path . res://tests/interp_test.tscn
 ```
 
-- **traffic_test:** cars stop behind a rider in their lane.
+- **traffic_test:** cars stop behind a rider in their lane, and riding into a car bumps under 50 km/h but crashes
+  above it.
 - **speed_test:** 150cc acceleration (110 km/h top), and turning that gets much harder at speed.
 - **interp_test:** other riders move evenly even when their packets arrive unevenly.
+
+## Credits
+
+The bike and rider models are CC BY 4.0. Their authors, and how the models were changed, are listed in
+`CREDITS.md` and shown in the game under the bike picker. Everything else was made for this project.
