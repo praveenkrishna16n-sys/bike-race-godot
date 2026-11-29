@@ -63,6 +63,9 @@
   table { border-collapse: collapse; width: 100%; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .card.app { display: flex; gap: 18px; align-items: center; text-decoration: none; color: var(--text); max-width: 640px; }
+  .card.app img { border-radius: 16px; flex: none; }
+  .card.app:hover, .card.app:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   footer { margin: 56px 0 40px; color: var(--muted); font-size: 14px; }
 </style>
 </head>
@@ -122,6 +125,13 @@
     <tr><td>Windows (64-bit)</td><td><a href="https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest/download/LAN-Bike-Race-Windows.zip">LAN-Bike-Race-Windows.zip</a></td><td>Unzip and run. If SmartScreen warns you, choose More info → Run anyway. Allow it through the firewall to host races.</td></tr>
     <tr><td>Browser</td><td><a href="play/">Play now</a></td><td>Solo only.</td></tr>
   </table>
+
+  <h2>More apps</h2>
+  <a class="card app" href="https://android-forge.github.io/capcraft-forge/">
+    <img src="img/capcraft-forge.png" width="72" height="72" alt="CapCraft Forge's app icon: a white CF and an ember spark on a plum-to-orange tile">
+    <span><h3>CapCraft Forge</h3>
+    <p>A free, open-source video editor for Android. Reels, captions, cutouts and templates, with no ads and no watermark.</p></span>
+  </a>
 
   <footer>
     Made with <a href="https://godotengine.org">Godot Engine</a>. Source code, race rules and all releases are on
