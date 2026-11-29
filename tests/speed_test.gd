@@ -24,5 +24,12 @@ func _ready():
 	assert(absf(bike.speed * 3.6 - 110.0) < 1.0, "tops out at 110")
 	assert(t100 - t60 > t60, "60-100 takes longer than 0-60")
 	assert(t60 > 4.0 and t60 < 7.0, "0-60 like a 150cc, not a race bike")
+	# Holding full lock: the bike settles far below top speed.
+	for i in 1200:
+		bike.position = track.point_at(100).origin
+		bike.rotation = track.point_at(100).basis.get_euler()
+		bike.ride(1.0 / 60.0, 1.0, 1.0, track)
+	print("full lock steady speed %.1f km/h" % (bike.speed * 3.6))
+	assert(bike.speed * 3.6 < 75.0 and bike.speed * 3.6 > 35.0, "bends cost speed, but not all of it")
 	print("SPEED OK")
 	get_tree().quit()

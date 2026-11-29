@@ -171,6 +171,8 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	_steer = move_toward(_steer, steer, dt * (2.2 if absf(steer) > absf(_steer) else 3.5))  # ease in, settle back a bit quicker
 	var yaw_rate := _steer * deg_to_rad(55.0) * clampf(absf(speed) / 4.0, 0, 1) * (1.0 - 0.45 * frac) * (-1.0 if speed < 0 else 1.0)
 	rotation.y -= yaw_rate * dt  # steering right turns towards +Z
+	if speed > 3.0:  # a bike sheds speed through a bend (tyre scrub, rolling off): harder and faster turns lose more
+		speed = maxf(speed - 0.25 * absf(yaw_rate) * speed * dt, 3.0)
 	var fwd := global_basis.x
 	position += fwd * speed * dt + knock * dt
 	knock = knock.move_toward(Vector3.ZERO, 14.0 * dt)
