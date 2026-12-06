@@ -46,6 +46,12 @@ func _ready() -> void:
 	camera.current = true
 	add_child(camera)
 	_snap_camera()
+	if OS.has_feature("web"):  # phone browsers: the first tap goes full screen and locks landscape (Android Chrome allows it)
+		JavaScriptBridge.eval("""if (matchMedia('(pointer: coarse)').matches) {
+			const go = () => { const el = document.documentElement;
+				(el.requestFullscreen ? el.requestFullscreen({navigationUI: 'hide'}) : Promise.resolve())
+					.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); };
+			document.addEventListener('pointerup', go, {once: true}); }""")
 	var song: AudioStreamWAV = load("res://assets/sounds/S_Music.wav")
 	Track._loop(song)
 	music.stream = song

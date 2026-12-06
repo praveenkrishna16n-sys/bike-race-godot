@@ -81,6 +81,17 @@ func _draw() -> void:
 	_hits.clear()
 	if s <= 0.05:  # before the first layout pass
 		return
+	if OS.has_feature("web") and _touch_device and size.y > size.x:  # a phone browser held upright: the game needs landscape
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.035))
+		var k := size.x / 720.0
+		var c := size * 0.5
+		draw_rect(Rect2(c.x - 70 * k, c.y - 180 * k, 140 * k, 240 * k), Color(1, 1, 1, 0.9), false, 8 * k)  # phone outline
+		draw_arc(c + Vector2(0, -60 * k), 170 * k, -PI * 0.15, PI * 0.35, 24, ACCENT, 10 * k)  # turn arrow
+		for line in [["Turn your phone sideways", 1.0, Color.WHITE], ["The race needs landscape", 0.7, MUTED]]:
+			var fs := int(34 * line[1] * k * 1.6)
+			var w := _font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_string(_font, Vector2(c.x - w * 0.5, c.y + (150 if line[1] == 1.0 else 215) * k), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, line[2])
+		return
 	if Net.home:
 		_draw_home()
 		return
