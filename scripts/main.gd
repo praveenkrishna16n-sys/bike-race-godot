@@ -46,6 +46,8 @@ func _ready() -> void:
 	camera.current = true
 	add_child(camera)
 	_snap_camera()
+	if OS.has_feature("web") and hud._touch_device:  # phone browsers draw at up to 3x density: render 3D at 75%, UI stays sharp
+		get_viewport().scaling_3d_scale = 0.75
 	if OS.has_feature("web"):  # phone browsers: the first tap goes full screen and locks landscape (Android Chrome allows it)
 		JavaScriptBridge.eval("""if (matchMedia('(pointer: coarse)').matches) {
 			const go = () => { const el = document.documentElement;

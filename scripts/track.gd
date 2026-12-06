@@ -173,6 +173,9 @@ func _build_lighting() -> void:
 	sun.light_energy = 1.3
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 120.0
+	if OS.has_feature("web") or OS.has_feature("mobile"):  # phones: shadows near the rider only, in 2 zones not 4
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
 	var env := Environment.new()
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -275,6 +278,8 @@ func _build_city() -> void:
 	cyl.top_radius = 0.5
 	cyl.bottom_radius = 0.5
 	cyl.height = 1.0
+	cyl.radial_segments = 8  # posts and poles are thin: 8 sides look round (the default 64 cost 700k triangles)
+	cyl.rings = 0
 	var poles := []
 	var arms := []
 	var lamps := []
@@ -307,6 +312,8 @@ func _build_city() -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.5
 	sphere.height = 1.0
+	sphere.radial_segments = 12  # bushes, rocks, hills and lamps: smooth enough (the default cost ~8k triangles each)
+	sphere.rings = 6
 	_batch(cyl, dark, poles)
 	_batch(box, dark, arms + housings)
 	_batch(box, _mat(Color(1, 0.85, 0.6), 0.3, 0, 4.0), lamps)
@@ -322,9 +329,13 @@ func _build_countryside() -> void:
 	cyl.top_radius = 0.5
 	cyl.bottom_radius = 0.5
 	cyl.height = 1.0
+	cyl.radial_segments = 8  # posts and poles are thin: 8 sides look round (the default 64 cost 700k triangles)
+	cyl.rings = 0
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.5
 	sphere.height = 1.0
+	sphere.radial_segments = 12  # bushes, rocks, hills and lamps: smooth enough (the default cost ~8k triangles each)
+	sphere.rings = 6
 	var posts := []
 	var rails := []
 	var d := city_end + 2.0
@@ -522,5 +533,6 @@ func _process(dt: float) -> void:
 		var at := car_at(car)
 		var node: Node3D = car.node
 		node.transform = at[0]
-		node.visible = not at[1]
-		(car.sound as AudioStreamPlayer3D).stream_paused = at[1]
+		if node.visible == at[1]:  # only when a car enters or leaves the clear zone at the start
+			node.visible = not at[1]
+			(car.sound as AudioStreamPlayer3D).stream_paused = at[1]
