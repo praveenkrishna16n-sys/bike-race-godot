@@ -216,14 +216,15 @@ func _draw() -> void:
 		var tip := "Pick a bike, then press START RACE" if Net.is_host() else "Pick a bike while the host gets ready"
 		if not _touch_device:
 			tip += "      W / S  throttle & brake    A / D  steer    SPACE  kick"
-		_label(tip, 24 * s, vh - 50 * s, 0.8, MUTED)
+		_label(tip, 24 * s, vh * 0.45 + 150 * s if _touch_device else vh - 50 * s, 0.8, MUTED)  # phones: clear of the buttons
 	if Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED:  # between races only, never mid-race
 		_draw_picker(24 * s, vh * 0.45 if _touch_device else vh - 190 * s)
-	if _touch_device and (Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING):  # race controls only in a race
+	if _touch_device:  # always there once you're in a room, so phone riders know their controls; dimmed until they work
 		var pads := _pads()
+		var ready := Net.can_ride()
 		for i in 5:
-			var down := _touches.values().any(func(p): return pads[i].has_point(p))
-			_draw_pad(i, pads[i].get_center(), pads[i].size.x * 0.5, down)
+			var down := ready and _touches.values().any(func(p): return pads[i].has_point(p))
+			_draw_pad(i, pads[i].get_center(), pads[i].size.x * 0.5, down, ready)
 
 
 func _draw_home() -> void:
@@ -381,16 +382,18 @@ func _draw_speedometer(kmh: float, c: Vector2, r: float) -> void:
 
 
 ## Phone buttons: steer arrows, brake and gas pedals, and a boot for kick. Points are in units of the radius.
-func _draw_pad(i: int, c: Vector2, r: float, down: bool) -> void:
+func _draw_pad(i: int, c: Vector2, r: float, down: bool, ready := true) -> void:
 	var tint: Color = [Color(1, 1, 1), Color(1, 1, 1), Color(0.95, 0.2, 0.15), Color(0.25, 0.9, 0.3), Color(1, 0.6, 0.1)][i]
+	if not ready:
+		tint.a = 0.4  # waiting for the start: visible, clearly not live yet
 	draw_circle(c, r, Color(0.02, 0.025, 0.035, 0.6 if down else 0.4))
-	draw_arc(c, r - 3 * s, 0, TAU, 48, Color(tint, 0.9 if down else 0.55), 5 * s, true)
+	draw_arc(c, r - 3 * s, 0, TAU, 48, Color(tint, (0.9 if down else 0.55) * tint.a), 5 * s, true)
 	var shape := func(pts: Array, col: Color) -> void:
 		var poly := PackedVector2Array()
 		for q in pts:
 			poly.append(c + q * r)
 		draw_colored_polygon(poly, col)
-	var ink := Color(tint, 1.0 if down else 0.85)
+	var ink := Color(tint, (1.0 if down else 0.85) * tint.a)
 	match i:
 		0, 1:  # arrow
 			var f := -1.0 if i == 0 else 1.0
