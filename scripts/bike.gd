@@ -203,7 +203,6 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	if speed > max_speed:
 		speed = maxf(max_speed, speed - 25.0 * dt)
 	speed = maxf(speed, -6.0)
-	var frac := absf(speed) / TOP_SPEED
 	var frac_now := clampf(absf(speed) / TOP_SPEED, 0, 1)
 	_steer = move_toward(_steer, steer, dt * (2.2 * (1.0 - 0.6 * frac_now) if absf(steer) > absf(_steer) else 3.5))  # slower to tip in at speed
 	# Turning is limited by grip, like a real bike: the faster you go, the wider your tightest turn (brake for corners).

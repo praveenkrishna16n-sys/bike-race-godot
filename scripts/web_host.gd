@@ -7,12 +7,15 @@ extends Node
 const PORT := 7080
 const CLIENT := "res://web_client/"
 const PACK := "user://browser_game.pck"
+const IDLE := 10.0  # seconds a connection may take to send its request (spare browser connections send none)
+const MAX_REQUEST := 8192
 const TYPES := {"html": "text/html; charset=utf-8", "js": "application/javascript", "wasm": "application/wasm", "pck": "application/octet-stream"}
 
 var _server := TCPServer.new()  # read by the HUD to show the address while serving
-var _clients: Array = []  # {tcp, request: PackedByteArray, file: FileAccess, head: PackedByteArray}
+var _clients: Array = []  # {tcp, request, file, head, answered, born}
 var _pack_thread: Thread
 var _pack_ready := false
+var _pack_done := false  # packing finished, well or not
 
 
 static func available() -> bool:
@@ -49,6 +52,7 @@ static func address() -> String:
 func _build_pack() -> void:
 	var packer := PCKPacker.new()
 	if packer.pck_start(PACK) != OK:
+		_pack_done = true
 		return
 	var stack := ["res://"]
 	while not stack.is_empty():
@@ -63,13 +67,14 @@ func _build_pack() -> void:
 		for f in dir.get_files():
 			packer.add_file(dir_path + f, dir_path + f)
 	_pack_ready = packer.flush() == OK
+	_pack_done = true
 
 
 func _process(_dt: float) -> void:
 	if not _server.is_listening():
 		return
 	while _server.is_connection_available():
-		_clients.append({"tcp": _server.take_connection(), "request": PackedByteArray(), "file": null, "head": PackedByteArray(), "answered": false})
+		_clients.append({"tcp": _server.take_connection(), "request": PackedByteArray(), "file": null, "head": PackedByteArray(), "answered": false, "born": Time.get_ticks_msec() / 1000.0})
 	for c in _clients.duplicate():
 		var tcp: StreamPeerTCP = c.tcp
 		tcp.poll()
@@ -81,10 +86,16 @@ func _process(_dt: float) -> void:
 			if got[0] == OK:
 				c.request.append_array(got[1])
 			var text: String = c.request.get_string_from_utf8()
-			if not text.contains("\r\n\r\n"):
-				continue  # the request isn't all here yet
+			if not text.contains("\r\n\r\n"):  # the request isn't all here yet
+				if c.request.size() > MAX_REQUEST or Time.get_ticks_msec() / 1000.0 - c.born > IDLE:
+					tcp.disconnect_from_host()
+					_clients.erase(c)
+				continue
+			var path := text.get_slice(" ", 1).get_slice("?", 0)
+			if path == "/index.pck" and not _pack_done:
+				continue  # still packing the game data: hold the request open (Godot's loader doesn't retry)
 			c.answered = true
-			_respond(c, text.get_slice(" ", 1).get_slice("?", 0))
+			_respond(c, path)
 		_send(c)
 
 
@@ -93,9 +104,8 @@ func _respond(c: Dictionary, path: String) -> void:
 	if path == "/index.pck":
 		file_path = PACK if _pack_ready else ""
 	var f := FileAccess.open(file_path, FileAccess.READ) if file_path != "" and FileAccess.file_exists(file_path) else null
-	if f == null:  # unknown file, or the game data still being packed: the browser retries
-		var code := "503 Service Unavailable" if path == "/index.pck" else "404 Not Found"
-		c.head = ("HTTP/1.1 %s\r\nContent-Length: 0\r\nRetry-After: 2\r\nConnection: close\r\n\r\n" % code).to_utf8_buffer()
+	if f == null:
+		c.head = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_utf8_buffer()
 		return
 	var type: String = TYPES.get(file_path.get_extension(), "application/octet-stream")
 	c.file = f

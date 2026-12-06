@@ -14,6 +14,7 @@ signal got_knocked(push: Vector3)  # another rider kicked us
 
 const PORT := 7071  # WebSocket race; not 7000, which macOS AirPlay Receiver holds
 const BEACON_PORT := 7001
+const PROTOCOL := 2  # in the room announcement; 1.1.0 sent none (it speaks 2), so a missing number counts as 2
 const MAX_RIDERS := 8
 var laps := 3                 # chosen by the host in the lobby (--laps=N for tests)
 var track_id := 0             # index into Track.TRACKS, chosen by the host
@@ -63,8 +64,8 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(func(id: int): print("net: peer_disconnected ", id); riders.erase(id))
 	multiplayer.peer_connected.connect(func(id: int): print("net: peer_connected ", id))
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _fail("Could not join"))
-	multiplayer.server_disconnected.connect(func(): _fail("Lost the connection to the race (the host may have left)"))
+	multiplayer.connection_failed.connect(func(): _fail("Could not join - is everyone on version 1.1 or newer?"))
+	multiplayer.server_disconnected.connect(func(): _fail("Lost the connection (the host left, or the room is full)"))
 
 
 func now() -> float:
@@ -406,6 +407,8 @@ func _hello(rider_name: String, model: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if riders.size() < MAX_RIDERS:
 		_add_rider(id, str(rider_name), int(model))
+	else:  # room full: send them back to the home page instead of leaving them in a lobby nobody sees
+		multiplayer.multiplayer_peer.disconnect_peer(id)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -504,13 +507,13 @@ func _discover() -> void:
 			_beacon_timer = 1.0
 			_beacon.set_broadcast_enabled(true)
 			_beacon.set_dest_address("255.255.255.255", BEACON_PORT)
-			_beacon.put_packet(JSON.stringify({"game": "bikerace", "room": room_name, "players": riders.size(), "max": MAX_RIDERS}).to_utf8_buffer())
+			_beacon.put_packet(JSON.stringify({"game": "bikerace", "v": PROTOCOL, "room": room_name, "players": riders.size(), "max": MAX_RIDERS}).to_utf8_buffer())
 	if not _listen:
 		return
 	while _listen.get_available_packet_count() > 0:
 		var data = JSON.parse_string(_listen.get_packet().get_string_from_utf8())
 		var ip := _listen.get_packet_ip()
-		if data is Dictionary and data.get("game") == "bikerace":
+		if data is Dictionary and data.get("game") == "bikerace" and int(data.get("v", PROTOCOL)) == PROTOCOL:
 			var room := {"name": str(data.room), "ip": ip, "players": int(data.players), "max": int(data.max), "seen": t}
 			var i := rooms.find_custom(func(r): return r.ip == ip)
 			if i < 0:

@@ -83,10 +83,18 @@ func _ready() -> void:
 		_snap_camera()
 
 
-## Phones keep apps alive in the background (engine still running): leaving the game closes it for good.
+## Phones keep apps alive in the background (engine still running). Leaving from the menu or a solo race closes
+## the game for good; in a Wi-Fi room it keeps running silently, so switching apps doesn't end the race for all.
 func _notification(what: int) -> void:
-	if OS.has_feature("mobile") and what == NOTIFICATION_APPLICATION_PAUSED:
-		get_tree().quit()
+	if not OS.has_feature("mobile"):
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		if Net.home or Net.solo:
+			get_tree().quit()
+		else:
+			AudioServer.set_bus_mute(0, true)
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		AudioServer.set_bus_mute(0, false)
 
 
 func _process(dt: float) -> void:

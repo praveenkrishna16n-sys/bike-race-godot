@@ -473,15 +473,18 @@ func traffic_push(p: Vector3) -> Array:
 ## Host (or solo): drive the traffic. Each car keeps its lane speed but brakes, and stops if it has to,
 ## behind any rider in its lane, so riders are never mown down from behind.
 func drive_traffic(dt: float) -> void:
+	var spots := []  # [where along the road, rider speed]: found once per rider, not once per car
+	for r: Dictionary in Net.riders.values():
+		spots.append([along(r.pos), r.speed])
 	for car in cars:
 		var want: float = car.speed
-		for r: Dictionary in Net.riders.values():
-			var at := along(r.pos)
+		for spot in spots:
+			var at: Vector2 = spot[0]
 			var gap: float = fposmod(at.x - car.d + length * 0.5, length) - length * 0.5 - car.half_len  # metres to the rider ahead
 			if gap > -1.0 and gap < 25.0 and absf(at.y - (car.lane - 1) * LANE_WIDTH) < car.half_wid + 1.0:
-				want = minf(want, maxf(r.speed, 0.0) * 0.9 if gap > 6.0 else 0.0)
+				want = minf(want, maxf(spot[1], 0.0) * 0.9 if gap > 6.0 else 0.0)
 		for other: Dictionary in cars:  # queue behind a car that has stopped
-			if other != car and other.lane == car.lane:
+			if other.lane == car.lane and not is_same(other, car):  # identity, not a field-by-field compare
 				var gap: float = fposmod(other.d - car.d + length * 0.5, length) - length * 0.5 - car.half_len - other.half_len
 				if gap > 0.0 and gap < 20.0:
 					want = minf(want, other.v * 0.9 if gap > 4.0 else 0.0)

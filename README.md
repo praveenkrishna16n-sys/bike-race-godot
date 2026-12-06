@@ -216,10 +216,15 @@ godot --headless --path . res://tests/speed_test.tscn
 godot --headless --path . res://tests/interp_test.tscn
 ```
 
+```bash
+godot --headless --path . res://tests/lap_test.tscn
+```
+
 - **traffic_test:** cars stop behind a rider in their lane, and riding into a car bumps under 50 km/h but crashes
   above it.
 - **speed_test:** 150cc acceleration (110 km/h top), and turning that gets much harder at speed.
 - **interp_test:** other riders move evenly even when their packets arrive unevenly.
+- **lap_test:** laps count from the first crossing, riding backwards can't time a fake lap, and the race ends after the last lap.
 
 ## Credits
 

@@ -224,9 +224,10 @@ func _draw_home() -> void:
 	y += 70 * s
 	_label("Race your friends on the same Wi-Fi, or online", x, y, 0.9, MUTED)
 	y += 60 * s
-	_label("RIDER NAME  (type to change)", x, y, 0.7, MUTED)
+	_label("RIDER NAME  (%s to change)" % ("tap" if _touch_device else "type"), x, y, 0.7, MUTED)
 	y += 26 * s
 	_panel(x, y, w, 48 * s, 0.8)
+	_hits.append([Rect2(x, y, w, 48 * s), "Name"])  # phones: opens the on-screen keyboard
 	_label(Net.player_name + ("_" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5 else ""), x + 18 * s, y + 10 * s)
 	y += 80 * s
 	_button("Solo", "PLAY SOLO", x, y, w)
@@ -449,6 +450,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _click(id: String) -> void:
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		if id == "Name":
+			DisplayServer.virtual_keyboard_show(Net.player_name)
+			return
+		DisplayServer.virtual_keyboard_hide()
 	match id:
 		"Solo": Net.play_solo()
 		"HostRoom": Net.host()
