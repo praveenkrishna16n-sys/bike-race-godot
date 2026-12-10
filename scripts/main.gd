@@ -137,7 +137,7 @@ func _process(dt: float) -> void:
 		for id in Net.standings():
 			var r: Dictionary = Net.riders[id]
 			print("rider #%d %s lap %d progress %.0f finish %.1f best %.1f" % [r.number, r.name, r.lap, r.progress, r.finish, r.best])
-		print("fps ", Engine.get_frames_per_second(), " shot saved; lap ", track.length, " m, city ends ", track.city_end, " m; points ", score.points, " combo ", score.combo)
+		print("fps ", Engine.get_frames_per_second(), " shot saved; lap ", track.length, " m, city ends ", track.city_end, " m; points ", score.points, " combo ", score.combo, "; triangles ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 		get_tree().quit()
 
 	if track.tod != Net.tod:

@@ -183,7 +183,7 @@ Or open `project.godot` in the Godot 4.7 editor and press Play.
 | --- | --- |
 | `scripts/main.gd` | Builds the world, rides your bike, shows the other riders, bumps and kicks, chase camera, music, test switches |
 | `scripts/bike.gd` | Bike physics, lean, wheels, kick leg, head turn, crashes and invincibility, engine and wind sound |
-| `scripts/track.gd` | The three tracks, city and countryside scenery (cards in MultiMeshes), railings, lighting for day, sunset and night, traffic |
+| `scripts/track.gd` | The three tracks, city and countryside scenery (models from `tools/make_props.py` in MultiMeshes), railings, lighting for day, sunset and night, traffic |
 | `scripts/net.gd` | Home and room flow, Wi-Fi room discovery, the host referee, network sync and smoothing |
 | `scripts/web_host.gd` | While hosting, serves the browser version on port 7080 (game data packed from the app's own copy) |
 | `scripts/relay_peer.gd` | Godot multiplayer over the online relay in `server/` (ready, not deployed) |
@@ -194,6 +194,7 @@ Or open `project.godot` in the Godot 4.7 editor and press Play.
 | `scripts/ghost.gd` | Records solo laps and replays the best one as a see-through bike |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
 | `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
+| `tools/make_props.py` | Models the world in Blender: street lamps, traffic lights, railings, guard rails, the start gantry, four traffic cars (saloon, hatchback, van, bus, about 4k triangles each), nine buildings (stone, brick and glass, three heights, with window and shopfront textures that glow at night), trees, pines, bushes and rocks. Run `blender -b --factory-startup -P tools/make_props.py -- assets/props` |
 | `tools/make_engine_sounds.py` | Synthesizes the engines: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
 | `tools/make_music.py` | Synthesizes the calm menu music (53 s seamless loop) |
 | `tools/make_icon.py` | Renders the app icon (rounded tile, plus Android adaptive layers) |

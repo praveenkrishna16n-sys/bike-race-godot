@@ -20,6 +20,8 @@ const ROAD_WIDTH := 10.5           # one-way, three 3.5 m lanes
 const LANE_WIDTH := ROAD_WIDTH / 3.0
 const HALF := ROAD_WIDTH / 2.0
 const LANE_SPEED := [16.0, 13.0, 10.0]  # m/s, left to right; one speed per lane so cars never catch each other
+## Traffic models (tools/make_props.py): name, half length and half width in metres.
+const CAR_KINDS := [["Sedan", 2.4, 0.95], ["Hatch", 2.05, 0.92], ["Van", 2.65, 1.02], ["Bus", 5.55, 1.27]]
 const CAR_EVERY := 90.0  # metres of road per car: busy enough to weave through
 
 var id := 0                  # which of TRACKS; set before adding to the tree
@@ -41,6 +43,7 @@ var _sun := DirectionalLight3D.new()
 var _env := Environment.new()
 var _sky := ProceduralSkyMaterial.new()
 var _lamp_mat: StandardMaterial3D
+var _glow_mats: Array[BaseMaterial3D] = []  # windows, shop signs and car lamps: brighter as it gets dark
 var centre := Vector3.ZERO   # middle of the track, and how far its road reaches from there
 var extent := 0.0
 var curve := Curve3D.new()
@@ -149,8 +152,9 @@ func _batch(mesh: Mesh, mat: Material, xforms: Array) -> void:
 	add_child(mi)
 
 
+## The mesh of a model made by tools/make_props.py (or a baked card, for the mountains).
 static func _card(card: String) -> Mesh:
-	var s: Node = load("res://assets/cards/%s.glb" % card).instantiate()
+	var s: Node = load(("res://assets/cards/%s.glb" if card == "SM_Mountains" else "res://assets/props/%s.glb") % card).instantiate()
 	var mesh: Mesh = (s.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 	s.free()
 	return mesh
@@ -224,6 +228,8 @@ func set_time(t: int) -> void:
 	_env.adjustment_saturation = p.saturation
 	_env.adjustment_contrast = p.contrast
 	_lamp_mat.emission_energy_multiplier = p.lamps
+	for m in _glow_mats:
+		m.emission_energy_multiplier = [0.0, 0.4, 1.2][t]
 
 
 func _build_road() -> void:
@@ -266,7 +272,6 @@ func _build_city() -> void:
 	_batch(box, _mat(Color(0.55, 0.55, 0.53), 0.7), curbs)
 	# Pedestrian railings along the kerb keep riders off the pavement, well clear of the buildings.
 	var posts := []
-	var rails := []
 	d = 0.0
 	while d < city_end + 2.0:
 		var fr := frame(d)
@@ -274,13 +279,11 @@ func _build_city() -> void:
 		for s in [-1.0, 1.0]:
 			var post: Vector3 = fr[0] + fr[2] * s * (HALF + 1.7)
 			if _clear(post, HALF + 1.2) and absf(fposmod(d - 30.0 + 32.5, 65.0) - 32.5) > 5.0:  # gaps at the zebra crossings (30 m, then every 65 m)
-				posts.append(_xf(post + Vector3(0, 0.5, 0), Vector3(0.06, 1.0, 0.06)))
-				rails.append(_xf(post + fr[1] * 1.5 + Vector3(0, 0.95, 0), Vector3(3.05, 0.06, 0.06), yaw))
-				rails.append(_xf(post + fr[1] * 1.5 + Vector3(0, 0.45, 0), Vector3(3.05, 0.05, 0.05), yaw))
+				posts.append(_xf(post, Vector3.ONE, yaw))  # a 3 m section from this post on
 		d += 3.0
-	_batch(box, _mat(Color(0.12, 0.3, 0.22), 0.5, 0.6), posts + rails)  # painted dark green, like city railings
+	_batch(_card("SM_Railing"), null, posts)
 
-	# Buildings are cards: a 16 x 20 m box wearing a facade baked from a detailed model (make_cards.py).
+	# Buildings (tools/make_props.py): 16 x 20 m, three styles and heights; windows and signs glow at night.
 	var styles := ["Stone", "Brick", "Glass"]
 	var sizes := ["Low", "Mid", "High"]
 	var lots := {}
@@ -295,32 +298,27 @@ func _build_city() -> void:
 				lots.get_or_add(key, []).append(_xf(c, Vector3.ONE, yaw_of(fr[1])))
 		d += rng.randf_range(17.0, 22.0)
 	for key in lots:
-		_batch(_card(key), null, lots[key])
+		var mesh := _card(key)
+		_collect_glow(mesh)
+		_batch(mesh, null, lots[key])
 
-	var dark := _mat(Color(0.05, 0.05, 0.06), 0.4, 0.8)
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.5
-	cyl.bottom_radius = 0.5
-	cyl.height = 1.0
-	cyl.radial_segments = 8  # posts and poles are thin: 8 sides look round (the default 64 cost 700k triangles)
-	cyl.rings = 0
-	var poles := []
-	var arms := []
 	var lamps := []
 	d = 12.0
 	while d < city_end:
 		var fr := frame(d)
 		var yaw := yaw_of(fr[1])
-		for s in [-1.0, 1.0]:
-			var base: Vector3 = fr[0] + fr[2] * s * (HALF + 2.5)
-			poles.append(_xf(base + Vector3(0, 4, 0), Vector3(0.14, 8, 0.14)))
-			arms.append(_xf(base - fr[2] * s * 0.8 + Vector3(0, 7.95, 0), Vector3(0.1, 0.1, 1.7), yaw))
-			lamps.append(_xf(base - fr[2] * s * 1.5 + Vector3(0, 7.8, 0), Vector3(0.6, 0.08, 0.3), yaw))
+		for s in [-1.0, 1.0]:  # the arm reaches over the road: the model's -Z side, so turn it round on the left
+			lamps.append(_xf(fr[0] + fr[2] * s * (HALF + 2.5), Vector3.ONE, yaw if s > 0 else yaw + PI))
 		d += 25.0
-	# Crossings with zebra stripes and traffic lights
+	_lamp_mat = _mat(Color(1, 0.85, 0.6), 0.3, 0, 4.0)
+	var lamp := _card("SM_StreetLamp")
+	for i in lamp.get_surface_count():
+		if lamp.surface_get_material(i).resource_name == "Lamp":
+			lamp.surface_set_material(i, _lamp_mat)  # glows with the time of day
+	_batch(lamp, null, lamps)
+	# Crossings with zebra stripes and traffic lights (facing the riders, on both sides)
 	var zebra := []
-	var housings := []
-	var reds := []
+	var lights := []
 	d = 30.0
 	while d < city_end - 10:
 		var fr := frame(d)
@@ -328,22 +326,18 @@ func _build_city() -> void:
 		for k in 9:
 			zebra.append(_xf(fr[0] + fr[2] * ((k - 4) * 1.1) + Vector3(0, 0.09, 0), Vector3(0.5, 0.02, 3.0), yaw + PI / 2))
 		for s in [-1.0, 1.0]:
-			var base: Vector3 = fr[0] + fr[2] * s * (HALF + 1.2) - fr[1] * s * 2.5
-			poles.append(_xf(base + Vector3(0, 2.8, 0), Vector3(0.12, 5.6, 0.12)))
-			housings.append(_xf(base + Vector3(0, 6.1, 0), Vector3(0.3, 1.0, 0.35), yaw))
-			reds.append(_xf(base - fr[1] * s * 0.16 + Vector3(0, 6.4, 0), Vector3(0.2, 0.2, 0.2)))
+			lights.append(_xf(fr[0] + fr[2] * s * (HALF + 1.2) - fr[1] * s * 2.5, Vector3.ONE, yaw))
 		d += 65.0
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.5
-	sphere.height = 1.0
-	sphere.radial_segments = 12  # bushes, rocks, hills and lamps: smooth enough (the default cost ~8k triangles each)
-	sphere.rings = 6
-	_batch(cyl, dark, poles)
-	_batch(box, dark, arms + housings)
-	_lamp_mat = _mat(Color(1, 0.85, 0.6), 0.3, 0, 4.0)
-	_batch(box, _lamp_mat, lamps)
 	_batch(box, _mat(Color(0.9, 0.9, 0.86), 0.5), zebra)
-	_batch(sphere, _mat(Color(1, 0.05, 0), 0.3, 0, 6.0), reds)
+	_batch(_card("SM_TrafficLight"), null, lights)
+
+
+## Emissive materials of a model (lit windows, signs, lamps) follow the time of day.
+func _collect_glow(mesh: Mesh) -> void:
+	for i in mesh.get_surface_count():
+		var m := mesh.surface_get_material(i) as BaseMaterial3D
+		if m and m.emission_enabled and not _glow_mats.has(m):
+			_glow_mats.append(m)
 
 
 func _build_countryside() -> void:
@@ -361,21 +355,19 @@ func _build_countryside() -> void:
 	sphere.height = 1.0
 	sphere.radial_segments = 12  # bushes, rocks, hills and lamps: smooth enough (the default cost ~8k triangles each)
 	sphere.rings = 6
-	var posts := []
 	var rails := []
 	var d := city_end + 2.0
 	while d < length - 15:  # guard rails keep riders on the road
 		var fr := frame(d)
+		var yaw := yaw_of(fr[1])
 		for s in [-1.0, 1.0]:
 			var post: Vector3 = fr[0] + fr[2] * s * (HALF + 1.7)
-			if _clear(post, HALF + 1.2):
-				posts.append(_xf(post + Vector3(0, 0.4, 0), Vector3(0.1, 0.8, 0.1)))
-				rails.append(_xf(post + fr[1] * 2.0 + Vector3(0, 0.6, 0), Vector3(4.05, 0.3, 0.06), yaw_of(fr[1])))
+			if _clear(post, HALF + 1.2):  # a 4 m section, beam on the road side (the model's -Z): turned round on the left
+				rails.append(_xf(post, Vector3.ONE, yaw) if s > 0 else _xf(post + fr[1] * 4.0, Vector3.ONE, yaw + PI))
 		d += 4.0
-	_batch(cyl, _mat(Color(0.55, 0.55, 0.57), 0.4, 0.8), posts)
-	_batch(box, _mat(Color(0.62, 0.62, 0.64), 0.3, 0.9), rails)
+	_batch(_card("SM_GuardRail"), null, rails)
 
-	# Trees are cards: baked detailed trees on two crossed cut-outs (make_cards.py).
+	# Trees, pines, bushes and rocks: low-poly models from tools/make_props.py.
 	var trees := []
 	var pines := []
 	d = city_end + 4.0
@@ -388,8 +380,8 @@ func _build_countryside() -> void:
 		if _clear(c, HALF + 4):
 			(pines if pine else trees).append(_xf(c, Vector3.ONE * size / 4.0, rng.randf_range(0, TAU)))
 		d += rng.randf_range(3.0, 7.0)
-	_batch(_card("SM_TreeCard"), null, trees)
-	_batch(_card("SM_PineCard"), null, pines)
+	_batch(_card("SM_Tree"), null, trees)
+	_batch(_card("SM_Pine"), null, pines)
 
 	var bushes := []
 	var rocks := []
@@ -399,13 +391,14 @@ func _build_countryside() -> void:
 		var s := -1.0 if rng.randf() < 0.5 else 1.0
 		var bush: Vector3 = fr[0] + fr[2] * s * rng.randf_range(HALF + 2.6, HALF + 4.8)
 		if _clear(bush, HALF + 2.2):
-			bushes.append(_xf(bush + Vector3(0, 0.3, 0), Vector3(rng.randf_range(1, 1.8), 0.8, rng.randf_range(1, 1.8))))
+			var k := rng.randf_range(0.8, 1.4)
+			bushes.append(_xf(bush, Vector3(k, k * rng.randf_range(0.8, 1.1), k), rng.randf_range(0, TAU)))
 		var rock: Vector3 = fr[0] - fr[2] * s * rng.randf_range(HALF + 6, HALF + 30)
 		if _clear(rock, HALF + 5):
 			rocks.append(_xf(rock, Vector3(rng.randf_range(1, 3), rng.randf_range(0.6, 1.4), rng.randf_range(1, 2.5)), rng.randf_range(0, TAU)))
 		d += rng.randf_range(5.0, 11.0)
-	_batch(sphere, _mat(Color(0.14, 0.34, 0.08), 0.9), bushes)
-	_batch(sphere, _mat(Color(0.45, 0.43, 0.4), 0.9), rocks)
+	_batch(_card("SM_Bush"), null, bushes)
+	_batch(_card("SM_Rock"), null, rocks)
 
 	var hills := []
 	for i in 14:
@@ -436,11 +429,7 @@ func _build_start() -> void:
 			((black if (row + col) % 2 else white) as Array).append(_xf(fr[0] + fr[1] * 0.04 + side + Vector3(0, 6.4 + row * 0.5, 0), Vector3(0.05, 0.5, 1.05), yaw))
 	_batch(box, _mat(Color(0.92, 0.92, 0.92), 0.5), white)
 	_batch(box, _mat(Color(0.03, 0.03, 0.03), 0.5), black)
-	var gantry := []
-	for s in [-1.0, 1.0]:
-		gantry.append(_xf(fr[0] + fr[2] * s * (HALF + 1) + Vector3(0, 3.8, 0), Vector3(0.5, 7.6, 0.5), yaw))
-	gantry.append(_xf(fr[0] + Vector3(0, 7.6, 0), Vector3(0.6, 0.6, ROAD_WIDTH + 3), yaw))
-	_batch(box, _mat(Color(0.75, 0.05, 0.04), 0.35, 0.1), gantry)
+	_batch(_card("SM_Gantry"), null, [_xf(fr[0], Vector3.ONE, yaw)])  # lattice towers HALF + 1 each side, truss over the top
 
 
 # ---------------------------------------------------------------- traffic
@@ -456,26 +445,28 @@ func _build_traffic() -> void:
 		var lane := i % 3
 		var nth := int(i / 3)
 		var in_lane := int(num_cars / 3) + (1 if lane < num_cars % 3 else 0)
-		var kind := 2 if lane == 2 and nth % 2 == 1 else (1 if i % 4 == 1 else 0)  # 0 sedan, 1 SUV, 2 box truck
-		var node: Node3D = load("res://assets/cars/%s.fbx" % ["SM_Sedan", "SM_SUV", "SM_Truck"][kind]).instantiate()
+		var kind := (3 if nth % 4 == 1 else 2) if lane == 2 and nth % 2 == 1 else (1 if i % 4 == 1 else 0)  # sedan, hatch, van, bus
+		var node: Node3D = load("res://assets/props/SM_Car_%s.glb" % CAR_KINDS[kind][0]).instantiate()
 		var paint := _mat(colors[rng.randi_range(0, colors.size() - 1)], 0.3, 0.1)
 		for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 			for surf in mi.mesh.get_surface_count():
 				var m := mi.mesh.surface_get_material(surf)
 				if m and m.resource_name.begins_with("Paint"):
 					mi.set_surface_override_material(surf, paint)
+				elif m is BaseMaterial3D and m.emission_enabled and not _glow_mats.has(m):
+					_glow_mats.append(m)  # head and tail lamps light up at dusk
 		var sound := AudioStreamPlayer3D.new()
 		sound.stream = hum
 		sound.unit_size = 6.0
 		sound.max_distance = 60.0
-		sound.pitch_scale = (0.75 if kind == 2 else 0.9) + LANE_SPEED[lane] / 40.0
-		sound.volume_db = -4.0 if kind == 2 else -8.0
+		sound.pitch_scale = (0.75 if kind >= 2 else 0.9) + LANE_SPEED[lane] / 40.0
+		sound.volume_db = -4.0 if kind >= 2 else -8.0
 		sound.autoplay = true
 		node.add_child(sound)
 		add_child(node)
 		var start := (float(nth) / in_lane + lane * 0.11) * length
 		cars.append({"node": node, "sound": sound, "lane": lane, "speed": LANE_SPEED[lane], "d": start, "v": LANE_SPEED[lane],  # evenly spaced: a lane never bunches up
-			"half_len": 3.0 if kind == 2 else 2.3, "half_wid": 1.25 if kind == 2 else 1.0})
+			"half_len": CAR_KINDS[kind][1], "half_wid": CAR_KINDS[kind][2]})
 
 
 static func _loop(w: AudioStreamWAV) -> void:
