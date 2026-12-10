@@ -36,5 +36,16 @@ func _ready():
 	var fast: float = radius.call(30.0)
 	print("full-lock turn radius: %.0f m at 29 km/h, %.0f m at 108 km/h" % [slow, fast])
 	assert(fast > 10.0 * slow and fast > 180.0, "turning gets much harder at speed")
+	# Bike stats: the 125 tops out lower than the Grand Prix but turns tighter at speed; the Naked pulls harder.
+	var street := Bike.new()
+	var gp := Bike.new()
+	var naked := Bike.new()
+	street.tune(3)
+	gp.tune(0)
+	naked.tune(2)
+	assert(street.top_speed < gp.top_speed and street.grip > gp.grip, "small bike: slower, nimbler")
+	assert(naked.pull > gp.pull, "the triple has more torque")
+	for b in [street, gp, naked]:
+		b.free()
 	print("SPEED OK")
 	get_tree().quit()

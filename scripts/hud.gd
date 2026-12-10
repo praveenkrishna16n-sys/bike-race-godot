@@ -340,7 +340,22 @@ func _draw_garage() -> void:
 	if not Net.home:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3))
 	_header("GARAGE")
-	_label(Catalog.BIKES[Net.bike_model].name, 80 * s, 110 * s, 1.4)
+	var b: Dictionary = Catalog.BIKES[Net.bike_model]
+	var x := 80 * s
+	var y := 110 * s
+	_panel(x - 20 * s, y - 10 * s, 420 * s, 230 * s, 0.7)
+	_label(b.name, x, y, 1.4)
+	_label("ENGINE  " + b.motor, x, y + 46 * s, 0.75, ACCENT)
+	y += 90 * s
+	# Bars from the slowest to the best value among the six, so the differences are easy to see.
+	for row in [["SPEED", b.top, 88.0, 120.0, "%d km/h" % b.top], ["TORQUE", b.torque, 0.75, 1.2, ""],
+			["HANDLING", b.handling, 0.75, 1.25, ""]]:
+		_label(row[0], x, y, 0.65, MUTED)
+		var k := clampf((row[1] - row[2]) / (row[3] - row[2]), 0.05, 1.0)
+		draw_rect(Rect2(x + 110 * s, y + 4 * s, 180 * s, 12 * s), Color(1, 1, 1, 0.12))
+		draw_rect(Rect2(x + 110 * s, y + 4 * s, 180 * s * k, 12 * s), ACCENT)
+		_label(row[4], x + 300 * s, y, 0.65, Color.WHITE)
+		y += 34 * s
 	_draw_picker(80 * s, size.y - 190 * s)
 
 

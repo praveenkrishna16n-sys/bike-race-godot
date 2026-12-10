@@ -9,6 +9,9 @@ const GRIP := 4.5  # m/s^2 of sideways grip: tightest turn radius = speed^2 / GR
 
 var local := false
 var model := -1
+var top_speed := TOP_SPEED  # this bike's own top speed, pull and grip (see Catalog stats)
+var pull := 3.6
+var grip := GRIP
 var speed := 0.0
 var shake := 0.0
 var invincible_until := 0.0  # after a crash: rides through traffic and can't crash again for 3 s
@@ -94,11 +97,19 @@ static func _looped(sound: String) -> AudioStreamWAV:
 	return w
 
 
+func tune(i: int) -> void:
+	var st := Catalog.stats(i)
+	top_speed = st.top / 3.6
+	pull = 3.6 * st.torque
+	grip = GRIP * st.handling
+
+
 func set_model(i: int) -> void:
 	i = clampi(i, 0, Catalog.BIKES.size() - 1)
 	if i == model:
 		return
 	model = i
+	tune(i)
 	for holder in [_body, _front, _rear]:
 		for c in holder.get_children():
 			c.queue_free()
@@ -255,23 +266,23 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	if Net.me().get("finish", -1.0) >= 0:
 		throttle = -0.25 if speed > 0 else 0.0  # past the finish: no more throttle, brake gently to a stop
 	var at := track.along(position)
-	var max_speed := TOP_SPEED * 0.45 if absf(at.y) > Track.HALF + 1.0 else TOP_SPEED  # off the tarmac bleeds speed
+	var max_speed := top_speed * 0.45 if absf(at.y) > Track.HALF + 1.0 else top_speed  # off the tarmac bleeds speed
 	if throttle > 0:
-		var x := clampf(speed / (TOP_SPEED * (1.03 + 0.07 * draft)), 0, 1)  # a slipstream lifts the top speed a little
-		speed += 3.6 * (1.0 + 0.35 * draft) * throttle * dt * (1.0 - x * x)  # a 150cc commuter: 0-60 in ~5 s, 0-100 in ~12 s, 110 after ~18 s
+		var x := clampf(speed / (top_speed * (1.03 + 0.07 * draft)), 0, 1)  # a slipstream lifts the top speed a little
+		speed += pull * (1.0 + 0.35 * draft) * throttle * dt * (1.0 - x * x)  # a 150cc commuter: 0-60 in ~5 s, 0-100 in ~12 s, 110 after ~18 s
 
 	elif throttle < 0:
 		speed += (9.0 if speed > 0 else 4.0) * throttle * dt
 	else:
 		speed -= signf(speed) * minf(absf(speed), 3.5 * dt)
-	speed = minf(speed, TOP_SPEED * (1.0 + 0.07 * draft)) if throttle >= 0 else speed
+	speed = minf(speed, top_speed * (1.0 + 0.07 * draft)) if throttle >= 0 else speed
 	if speed > max_speed:
 		speed = maxf(max_speed, speed - 25.0 * dt)
 	speed = maxf(speed, -6.0)
-	var frac_now := clampf(absf(speed) / TOP_SPEED, 0, 1)
+	var frac_now := clampf(absf(speed) / top_speed, 0, 1)
 	_steer = move_toward(_steer, steer, dt * (2.2 * (1.0 - 0.6 * frac_now) if absf(steer) > absf(_steer) else 3.5))  # slower to tip in at speed
 	# Turning is limited by grip, like a real bike: the faster you go, the wider your tightest turn (brake for corners).
-	var yaw_rate := _steer * minf(deg_to_rad(55.0), GRIP / maxf(absf(speed), 0.1)) * clampf(absf(speed) / 4.0, 0, 1) * (-1.0 if speed < 0 else 1.0)
+	var yaw_rate := _steer * minf(deg_to_rad(55.0), grip / maxf(absf(speed), 0.1)) * clampf(absf(speed) / 4.0, 0, 1) * (-1.0 if speed < 0 else 1.0)
 	rotation.y -= yaw_rate * dt  # steering right turns towards +Z
 	var fwd := global_basis.x
 	position += fwd * speed * dt + knock * dt

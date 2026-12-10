@@ -25,14 +25,17 @@ QUIT RACE.
 3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. **GARAGE - CHANGE
    BIKE** picks from the six bikes:
 
-   | Bike | Engine sound |
-   | --- | --- |
-   | Grand Prix | Four-cylinder |
-   | Superbike 750 | Four-cylinder |
-   | Naked Triple | Four-cylinder |
-   | Street 125 | Twin |
-   | Enduro | Twin |
-   | Classic 750 | Four-cylinder |
+   | Bike | Engine | Top speed | Torque | Handling | Engine sound |
+   | --- | --- | --- | --- | --- | --- |
+   | Grand Prix | 1000cc V4 | 118 km/h | 0.98 | 0.90 | Four-cylinder |
+   | Superbike 750 | 750cc inline four | 114 km/h | 0.95 | 1.00 | Four-cylinder |
+   | Naked Triple | 900cc triple | 107 km/h | 1.15 | 0.98 | Four-cylinder |
+   | Street 125 | 125cc single | 100 km/h | 0.92 | 1.22 | Twin |
+   | Enduro | 450cc single | 102 km/h | 1.12 | 1.10 | Twin |
+   | Classic 750 | 750cc inline four | 110 km/h | 1.06 | 0.94 | Four-cylinder |
+
+   Torque multiplies how hard the bike pulls, handling how much grip it has in bends (1.00 = the plain 110 km/h
+   bike). The garage shows them as bars. Fast bikes pull or turn worse, so none is best everywhere.
 
 4. The host (or the solo rider) picks the **track** and the number of **laps** (1-10, 3 by default):
 
@@ -253,7 +256,8 @@ godot --headless --path . res://tests/ghost_test.tscn
 
 - **traffic_test:** cars stop behind a rider in their lane, and riding into a car bumps under 50 km/h but crashes
   above it.
-- **speed_test:** 150cc acceleration (110 km/h top), and turning that gets much harder at speed.
+- **speed_test:** 150cc acceleration (110 km/h top), turning that gets much harder at speed, and the bikes' stats
+  (the 125 is slower but nimbler than the Grand Prix; the triple pulls harder).
 - **interp_test:** other riders move evenly even when their packets arrive unevenly.
 - **lap_test:** laps count from the first crossing, riding backwards can't time a fake lap, and the race ends after the last lap.
 - **ghost_test:** a recorded lap saves and loads back unchanged, and replays positions blended between samples.
