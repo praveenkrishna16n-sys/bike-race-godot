@@ -11,6 +11,8 @@ var score: Score
 var track: Track
 var touch_throttle := 0.0
 var touch_steer := 0.0
+var screen := "main"  # which menu screen: main, play, join, garage, profile at home; "" or garage in a room
+var _was_home := true
 var _quit_armed_until := 0.0  # QUIT RACE was tapped once; a second tap before this time quits
 var touch_kick := false  # the KICK pad was tapped this frame; main clears it
 
@@ -93,9 +95,18 @@ func _draw() -> void:
 			var w := _font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			draw_string(_font, Vector2(c.x - w * 0.5, c.y + (150 if line[1] == 1.0 else 215) * k), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, line[2])
 		return
+	if Net.home != _was_home:  # entered or left a room
+		_was_home = Net.home
+		screen = "main" if Net.home else ""
 	if Net.home:
 		_draw_home()
 		return
+	if screen == "garage":
+		if Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING:
+			screen = ""  # the host started: straight to the race
+		else:
+			_draw_garage()
+			return
 	var vw := size.x
 	var vh := size.y
 	var order := Net.standings()
@@ -208,6 +219,8 @@ func _draw() -> void:
 		_label("Waiting for the host to start", bx + 16 * s, by + 10 * s, 0.65)
 		by += 48 * s
 	if Net.phase != Net.Phase.COUNTDOWN and Net.phase != Net.Phase.RACING:
+		_button("Nav:garage", "GARAGE  -  CHANGE BIKE", bx, by, bw)
+		by += 58 * s
 		_button("Leave", "MENU  -  RACE FRIENDS" if Net.solo else ("CLOSE ROOM" if Net.is_host() else "LEAVE ROOM"), bx, by, bw)
 		by += 58 * s
 	else:  # mid-race: quit to the home page, with a second tap to confirm so a stray touch can't end your race
@@ -224,12 +237,10 @@ func _draw() -> void:
 	var kmh := absf(bike.speed) * 3.6
 	_draw_speedometer(kmh, Vector2(cx, vh - 110 * s) if _touch_device else Vector2(vw - 130 * s, vh - 120 * s), 90 * s)
 	if Net.phase == Net.Phase.LOBBY:
-		var tip := "Pick a bike, then press START RACE" if Net.is_host() else "Pick a bike while the host gets ready"
+		var tip := ("Press START RACE when you're ready" if Net.solo else "Press START RACE when everyone is in") if Net.is_host() else "Waiting for the host to start"
 		if not _touch_device:
 			tip += "      W / S  throttle & brake    A / D  steer    SPACE  kick"
-		_label(tip, 24 * s, vh * 0.45 + 150 * s if _touch_device else vh - 50 * s, 0.8, MUTED)  # phones: clear of the buttons
-	if Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED:  # between races only, never mid-race
-		_draw_picker(24 * s, vh * 0.45 if _touch_device else vh - 190 * s)
+		_label(tip, 24 * s, vh * 0.55 if _touch_device else vh - 50 * s, 0.8, MUTED)  # phones: clear of the buttons
 	if _touch_device:  # always there once you're in a room, so phone riders know their controls; dimmed until they work
 		var pads := _pads()
 		var ready := Net.can_ride()
@@ -238,62 +249,145 @@ func _draw() -> void:
 			_draw_pad(i, pads[i].get_center(), pads[i].size.x * 0.5, down, ready)
 
 
+# ---------------------------------------------------------------- menu screens
+## Home: MAIN -> RACE (solo, host, find) -> RACES TO JOIN, plus GARAGE and PROFILE. In a room, GARAGE opens from the
+## lobby. BACK (button, Esc, phone back gesture) goes up one screen.
 func _draw_home() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.82))  # the world idles behind the menu
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3 if screen == "garage" else 0.82))  # the world idles behind
+	match screen:
+		"play": _draw_play()
+		"join": _draw_join()
+		"garage": _draw_garage()
+		"profile": _draw_profile()
+		_: _draw_main()
+	if not Net.status.is_empty():
+		_label(Net.status, 80 * s, size.y - 50 * s, 0.7, MUTED)
+
+
+func _header(title: String) -> void:
+	_button("Back", "<  BACK", 40 * s, 30 * s, 150 * s)
+	_label(title, 220 * s, 34 * s, 1.6, ACCENT)
+
+
+func _draw_main() -> void:
 	var x := 80 * s
 	var w := 360 * s
-	var y := 70 * s
+	var y := 80 * s
 	_label("LAN BIKE RACE", x, y, 2.4, ACCENT)
 	y += 70 * s
-	_label("Race your friends on the same Wi-Fi, or online", x, y, 0.9, MUTED)
-	var career := Profile.total_points()
-	if career > 0:
-		_label("Career points  %d" % career, x, y + 30 * s, 0.75, ACCENT)
-	y += 60 * s
+	_label("A motorcycle race for friends on the same Wi-Fi", x, y, 0.9, MUTED)
+	y += 70 * s
+	for item in [["Nav:play", "RACE"], ["Nav:garage", "GARAGE"], ["Nav:profile", "PROFILE"]]:
+		_button(item[0], item[1], x, y, w)
+		y += 62 * s
+	if not OS.has_feature("web"):  # a browser tab is closed by the browser
+		_button("Exit", "QUIT GAME", x, y, w)
+	# Rider card on the right: who you are and what you ride.
+	var cx := size.x - 420 * s
+	var cy := 220 * s
+	_panel(cx, cy, 340 * s, 150 * s, 0.7)
+	_label(Net.player_name, cx + 24 * s, cy + 16 * s, 1.3)
+	_label(Catalog.BIKES[Net.bike_model].name, cx + 24 * s, cy + 62 * s, 0.85, ACCENT)
+	_label("Career points  %d" % Profile.total_points(), cx + 24 * s, cy + 100 * s, 0.75, MUTED)
+
+
+func _draw_play() -> void:
+	_header("RACE")
+	var x := 80 * s
+	var w := 400 * s
+	var y := 130 * s
+	var rows := [["Solo", "PLAY SOLO", "Ride alone: tracks, records and your ghost lap"]]
+	if not OS.has_feature("web"):
+		rows.append(["HostRoom", "HOST ON WI-FI", "Start a race; friends on this Wi-Fi join it"])
+		rows.append(["FindRooms", "FIND ON WI-FI", "Join a race hosted on this Wi-Fi"])
+	elif not Net.wifi_host.is_empty():  # loaded from a host's address: its race is right here
+		rows.append(["JoinWifi", "JOIN THE WI-FI RACE", "The race this page came from"])
+	if Net.online_ready():
+		rows.append(["HostOnline", "HOST ONLINE", "Start a race anyone can join by its code"])
+		rows.append(["FindOnline", "FIND ONLINE", "Join a race hosted online"])
+	for r in rows:
+		_button(r[0], r[1], x, y, w)
+		_label(r[2], x + w + 24 * s, y + 15 * s, 0.7, MUTED)
+		y += 66 * s
+	if OS.has_feature("web") and Net.wifi_host.is_empty():  # browsers can't search the Wi-Fi themselves
+		_label("Wi-Fi race? Open the address shown in the host's lobby", x, y + 8 * s, 0.7, MUTED)
+
+
+func _draw_join() -> void:
+	_header("RACES TO JOIN")
+	var searching: bool = Net.searching or Net.searching_online
+	_button("Search", "SEARCHING..." if searching else "SEARCH AGAIN", size.x - 340 * s, 30 * s, 280 * s)
+	var x := 80 * s
+	var w := size.x - 160 * s
+	var y := 130 * s
+	var list := Net.all_rooms()
+	if list.is_empty():
+		_label("Looking for races..." if searching else "No races found. Ask a friend to host, then search again.", x, y, 0.85, MUTED)
+	for i in mini(list.size(), 8):
+		var room: Dictionary = list[i]
+		_panel(x, y, w, 56 * s, 0.7)
+		_label(str(room.name).left(28), x + 18 * s, y + 6 * s, 0.9)
+		var where := ("online  ·  room %s" % room.code) if room.online else ("Wi-Fi  ·  %s" % room.ip)
+		_label("%d/%d riders    %s" % [room.players, room.max, where], x + 18 * s, y + 32 * s, 0.6, MUTED)
+		if room.players < room.max:
+			_button("Room%d" % i, "JOIN", x + w - 130 * s, y + 3 * s, 120 * s)
+		else:
+			_label("FULL", x + w - 100 * s, y + 16 * s, 0.8, MUTED)
+		y += 64 * s
+
+
+func _draw_garage() -> void:
+	if not Net.home:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3))
+	_header("GARAGE")
+	_label(Catalog.BIKES[Net.bike_model].name, 80 * s, 110 * s, 1.4)
+	_draw_picker(80 * s, size.y - 190 * s)
+
+
+func _draw_profile() -> void:
+	_header("PROFILE")
+	var x := 80 * s
+	var w := 420 * s
+	var y := 130 * s
 	_label("RIDER NAME  (%s to change)" % ("tap" if _touch_device else "type"), x, y, 0.7, MUTED)
 	y += 26 * s
 	_panel(x, y, w, 48 * s, 0.8)
 	_hits.append([Rect2(x, y, w, 48 * s), "Name"])  # phones: opens the on-screen keyboard
 	_label(Net.player_name + ("_" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5 else ""), x + 18 * s, y + 10 * s)
-	y += 80 * s
-	_button("Solo", "PLAY SOLO", x, y, w)
-	y += 62 * s
-	if not OS.has_feature("web"):
-		_button("HostRoom", "HOST ON WI-FI", x, y, w)
-		y += 62 * s
-		_button("FindRooms", "SEARCHING..." if Net.searching else "FIND ON WI-FI", x, y, w)
-		y += 62 * s
-	elif not Net.wifi_host.is_empty():  # loaded from a host's address: its race is right here
-		_button("JoinWifi", "JOIN THE WI-FI RACE", x, y, w)
-		y += 62 * s
-	else:  # browsers can't search the Wi-Fi themselves
-		_label("Wi-Fi race? Open the address shown in the host's lobby", x, y + 8 * s, 0.65, MUTED)
-		y += 40 * s
-	if Net.online_ready():
-		_button("HostOnline", "HOST ONLINE", x, y, w)
-		y += 62 * s
-		_button("FindOnline", "SEARCHING..." if Net.searching_online else "FIND ONLINE", x, y, w)
-		y += 62 * s
-	if not Net.status.is_empty():
-		_label(Net.status, x, y + 8 * s, 0.7, MUTED)
-	var rx := size.x * 0.5
-	var rw := size.x * 0.5 - 80 * s
-	var ry := 170 * s
-	_label("RACES TO JOIN", rx, ry - 40 * s, 0.9, ACCENT)
-	var list := Net.all_rooms()
-	if list.is_empty():
-		_label("Searching..." if Net.searching or Net.searching_online else "Press a FIND button to look for races", rx, ry, 0.75, MUTED)
-	for i in mini(list.size(), 7):
-		var room: Dictionary = list[i]
-		_panel(rx, ry, rw, 56 * s, 0.7)
-		_label(str(room.name).left(28), rx + 18 * s, ry + 6 * s, 0.9)
-		var where := ("online  ·  room %s" % room.code) if room.online else ("Wi-Fi  ·  %s" % room.ip)
-		_label("%d/%d riders    %s" % [room.players, room.max, where], rx + 18 * s, ry + 32 * s, 0.6, MUTED)
-		if room.players < room.max:
-			_button("Room%d" % i, "JOIN", rx + rw - 130 * s, ry + 3 * s, 120 * s)
+	y += 90 * s
+	_label("CAREER POINTS", x, y, 0.7, MUTED)
+	_label(str(Profile.total_points()), x, y + 24 * s, 1.6, ACCENT)
+	y += 100 * s
+	_label("BEST LAPS", x, y, 0.7, MUTED)
+	y += 30 * s
+	for t in Track.TRACKS.size():
+		var best := Profile.best_lap(t)
+		_panel(x, y, w, 40 * s, 0.6)
+		_label(Track.TRACKS[t].name, x + 18 * s, y + 9 * s, 0.8)
+		_label(_clock(best) if best > 0 else "-", x + w - 130 * s, y + 9 * s, 0.8, PURPLE if best > 0 else MUTED)
+		y += 48 * s
+
+
+## One screen up: sub-screens to MAIN, the garage back to the lobby, the lobby out of the room. Mid-race it is
+## QUIT RACE (still needing the second tap). On phones, back on MAIN closes the game.
+func _back() -> void:
+	if Net.home:
+		if screen == "main" or screen == "":
+			if OS.has_feature("mobile"):
+				get_tree().quit()
 		else:
-			_label("FULL", rx + rw - 100 * s, ry + 16 * s, 0.8, MUTED)
-		ry += 64 * s
+			screen = "play" if screen == "join" else "main"
+	elif screen == "garage":
+		screen = ""
+	elif Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING:
+		_click("Quit")
+	else:
+		Net.leave()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:  # Android back gesture
+		_back()
 
 
 func _draw_results(order: Array, cx: float, vh: float) -> void:
@@ -504,7 +598,10 @@ func _input(event: InputEvent) -> void:
 		for p in _touches.values():
 			touch_steer += float(pads[1].has_point(p)) - float(pads[0].has_point(p))
 			touch_throttle += float(pads[3].has_point(p)) - float(pads[2].has_point(p))
-	if Net.home and event is InputEventKey and event.pressed and not event.echo:  # rider name
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		_back()
+		return
+	if Net.home and screen == "profile" and event is InputEventKey and event.pressed and not event.echo:  # rider name
 		if event.keycode == KEY_BACKSPACE:
 			Net.player_name = Net.player_name.left(-1)
 		elif event.unicode >= 32 and event.unicode < 127 and Net.player_name.length() < 14:
@@ -530,12 +627,23 @@ func _click(id: String) -> void:
 			return
 		DisplayServer.virtual_keyboard_hide()
 	match id:
+		"Back": _back()
+		"Exit": get_tree().quit()
 		"Solo": Net.play_solo()
 		"HostRoom": Net.host()
-		"FindRooms": Net.find_rooms()
+		"FindRooms":
+			screen = "join"
+			Net.find_rooms()
+		"Search":
+			if not OS.has_feature("web"):
+				Net.find_rooms()
+			if Net.online_ready():
+				Net.find_online()
 		"JoinWifi": Net.join_ip(Net.wifi_host, "the Wi-Fi race")
 		"HostOnline": Net.host_online()
-		"FindOnline": Net.find_online()
+		"FindOnline":
+			screen = "join"
+			Net.find_online()
 		"Leave": Net.leave()
 		"Quit":
 			if Time.get_ticks_msec() / 1000.0 < _quit_armed_until:
@@ -551,7 +659,9 @@ func _click(id: String) -> void:
 		"TimePrev": Net.set_tod(Net.tod - 1)
 		"TimeNext": Net.set_tod(Net.tod + 1)
 		_:
-			if id.begins_with("Room"):
+			if id.begins_with("Nav:"):
+				screen = id.substr(4)
+			elif id.begins_with("Room"):
 				Net.join_listed(id.substr(4).to_int())
 			elif id.begins_with("Bike"):
 				Net.bike_model = id.substr(4).to_int()

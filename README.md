@@ -10,15 +10,20 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
 
 ### Getting a race going
 
-1. Type your rider name on the home page.
-2. Choose a mode:
+The menu works in screens, like most games: the main menu has **RACE**, **GARAGE** (pick your bike, with the
+camera circling it), **PROFILE** (rider name, career points, best lap on each track) and **QUIT GAME**. **BACK**,
+Esc or the phone's back gesture goes up one screen; in a room it leaves the lobby, and mid-race it works like
+QUIT RACE.
+
+1. Set your rider name in **PROFILE**.
+2. Open **RACE** and choose a mode:
    - **PLAY SOLO**: race alone (traffic still runs).
    - **HOST ON WI-FI**: open a room on your Wi-Fi.
-   - **FIND ON WI-FI**: list the rooms on your Wi-Fi and **JOIN** one.
+   - **FIND ON WI-FI**: opens **RACES TO JOIN**, listing the rooms on your Wi-Fi; **JOIN** one.
    - **No app? Use a browser.** While an app hosts, its lobby shows an address such as `http://192.168.1.20:7080`.
      Anyone on the same Wi-Fi opens it in a browser and taps **JOIN THE WI-FI RACE**.
-3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. Pick your bike from
-   the six on show:
+3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. **GARAGE - CHANGE
+   BIKE** picks from the six bikes:
 
    | Bike | Engine sound |
    | --- | --- |
@@ -116,7 +121,7 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
   **combo** (x2 up to x5); a crash breaks it.
 - **Slipstream:** tuck in 3-18 m behind another rider and you accelerate harder and reach a little more than the
   normal top speed.
-- Your points from each race add up to your **career points** on the home page. Your **best lap** on each track
+- Your points from each race add up to your **career points**, shown on the main menu and in PROFILE. Your **best lap** on each track
   is kept on the device and shown on the results.
 - **Ghost:** in a solo race, your fastest lap on that track is replayed by a see-through bike, from lap 2 on (or
   from lap 1 once a ghost is saved).
@@ -213,7 +218,7 @@ lists the compilers it needs. Then run `tools/build_all.sh`, which uses the four
 ## Test switches
 
 Arguments after `--`: `--solo`, `--host`, `--find`, `--autojoin`, `--autostart=S`, `--laps=N`, `--track=N`, `--time=N` (0 day, 1 sunset, 2 night),
-`--autoride`, `--autokick`, `--touch` (phone buttons), `--bike=N`, `--startat=M` (metres into the lap),
+`--autoride`, `--autokick`, `--touch` (phone buttons), `--bike=N`, `--startat=M` (metres into the lap), `--screen=S` (main, play, join, garage or profile),
 `--name=X`, `--shot=S` and `--shotname=F` (saves `shots/F.png` after S seconds, prints fps and standings, then
 quits).
 

@@ -1,6 +1,6 @@
 extends Node3D
 ## Builds the world, rides the local bike, shows everyone else's, and runs the chase camera.
-## Test helpers after `--`: --solo --host --find --autojoin --autostart=S --laps=N --track=N --autoride --autokick --touch --hostonline --joinonline --server=URL --bike=N --startat=M
+## Test helpers after `--`: --solo --host --find --autojoin --autostart=S --laps=N --track=N --autoride --autokick --touch --hostonline --joinonline --server=URL --bike=N --startat=M --screen=S --time=N
 ## --name=X --shot=S --shotname=F (saves shots/F.png, default shot, in the project folder after S seconds, then quits).
 
 var track := Track.new()
@@ -87,6 +87,7 @@ func _ready() -> void:
 	Net.tod = clampi(_arg("--time", "0").to_int(), 0, Track.TIMES.size() - 1)
 	_autostart = _arg("--autostart", "-1").to_float()
 	_shot = _arg("--shot", "-1").to_float()
+	hud.screen = _arg("--screen", hud.screen)  # test helper: open a menu screen
 	if "--solo" in _args:
 		Net.play_solo()
 	elif "--host" in _args:
@@ -337,7 +338,7 @@ func _camera_target() -> Transform3D:
 		return Transform3D(Basis(), eye).looking_at((bike.position + up).lerp(bike.position + f * 9.0 + up * 0.2, e))
 	if Time.get_ticks_msec() / 1000.0 < _finish_cam_until:  # the trackside camera follows the bike past
 		return Transform3D(Basis(), _finish_cam).looking_at(bike.position + up * 0.9)
-	if not Net.home and not me.is_empty() and me.finish >= 0:  # results: a slow orbit round the bike
+	if hud.screen == "garage" or (not Net.home and not me.is_empty() and me.finish >= 0):  # garage and results: a slow orbit round the bike
 		var a := Time.get_ticks_msec() / 1000.0 * 0.3
 		return Transform3D(Basis(), bike.position + Vector3(cos(a), 0, sin(a)) * 6.5 + up * 2.4).looking_at(bike.position + up * 0.9)
 	var fwd := Basis(Vector3.UP, _cam_yaw).x
