@@ -161,7 +161,7 @@ func _process(dt: float) -> void:
 
 	# Calm music on the menus, faded out from the start lights until the race is over.
 	var menus := Net.home or Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED
-	music.volume_db = move_toward(music.volume_db, -11.0 if menus else -60.0, dt * (12.0 if menus else 30.0))
+	music.volume_db = move_toward(music.volume_db, -13.0 if menus else -60.0, dt * (12.0 if menus else 30.0))
 
 	# Local rider
 	var throttle := 0.0

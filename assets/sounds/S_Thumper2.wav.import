@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://cdi1tnbux4ka4"
-path="res://.godot/imported/S_Twin1.wav-4c9391bfa91194db88c2338d64c738fe.sample"
+uid="uid://c527dfx87cquu"
+path="res://.godot/imported/S_Thumper2.wav-5d0353d3411842d9ea785e2578fe5c1d.sample"
 
 [deps]
 
-source_file="res://assets/sounds/S_Twin1.wav"
-dest_files=["res://.godot/imported/S_Twin1.wav-4c9391bfa91194db88c2338d64c738fe.sample"]
+source_file="res://assets/sounds/S_Thumper2.wav"
+dest_files=["res://.godot/imported/S_Thumper2.wav-5d0353d3411842d9ea785e2578fe5c1d.sample"]
 
 [params]
 

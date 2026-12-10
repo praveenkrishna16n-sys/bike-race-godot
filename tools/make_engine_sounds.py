@@ -3,6 +3,8 @@ pressure pulse that rings through the exhaust pipe and silencer. Four loops per 
 the game crossfades by revs (pitch moves at most about 30%, so they never turn into a buzz or a chipmunk),
 plus a backfire pop for throttle lifts. Loops are whole engine cycles, so they repeat without a click.
 
+Six engines, one per bike.
+
 usage: blender -b --factory-startup --python tools/make_engine_sounds.py -- assets/sounds
 """
 import os, sys, wave
@@ -12,10 +14,16 @@ OUT = sys.argv[sys.argv.index("--") + 1]
 SR = 44100
 rng = np.random.default_rng(11)
 
-# name: (rpm of each layer, firing points in a 720-degree cycle, pipe resonance Hz)
+# One engine per bike (Catalog "engine"): rpm of each layer, firing points in a 720-degree cycle, and character:
+# pipe resonance Hz, thump Hz, rasp (high-rev edge), whine (gear and cam whine of a race engine), muffle (lower =
+# more silenced, mellower).
 ENGINES = {
-    "Four": ([1700, 4600, 8200, 12000], [0, 180, 360, 540], 150.0),   # inline four: smooth, high scream
-    "Twin": ([1300, 3400, 5800, 8200], [0, 270], 95.0),               # 270-degree twin: lumpy, deep
+    "V4":      ([1800, 5000, 9000, 13500], [0, 90, 290, 380], dict(pipe=120, thump=62, rasp=0.22, whine=0.05, muffle=1.0)),  # big-bang V4: a growling bark
+    "Four":    ([1700, 4600, 8200, 12500], [0, 180, 360, 540], dict(pipe=155, thump=72, rasp=0.2, whine=0.04, muffle=1.1)),  # inline four: smooth, a high scream
+    "Triple":  ([1500, 4200, 7400, 10800], [0, 240, 480], dict(pipe=130, thump=66, rasp=0.16, whine=0.02, muffle=0.95)),      # triple: the howl in between
+    "Single":  ([1900, 4800, 7800, 10500], [0], dict(pipe=180, thump=95, rasp=0.12, whine=0.0, muffle=0.8)),                  # 125 single: a light, buzzy put-put
+    "Thumper": ([1300, 3400, 6000, 9000], [0], dict(pipe=85, thump=55, rasp=0.1, whine=0.0, muffle=0.75)),                    # 450 single: deep, slow thumps
+    "Classic": ([1200, 3200, 5600, 8600], [0, 180, 360, 540], dict(pipe=110, thump=60, rasp=0.05, whine=0.0, muffle=0.6)),    # old four on shorty pipes: mellow and warm
 }
 
 
@@ -57,11 +65,12 @@ def resonator(x, hz, q, loop):
     return y
 
 
-def engine(rpm, fire_deg, pipe_hz, seconds=2.4):
+def engine(rpm, fire_deg, ch, lo_rpm, hi_rpm, seconds=2.4):
     cycle = int(round(SR * 120.0 / rpm))  # samples per 720-degree cycle
     cycles = max(2, int(round(seconds * SR / cycle)))
     n = cycle * cycles
-    hi = (rpm - 1000) / 11000.0  # 0 at idle .. 1 near redline
+    hi = (rpm - lo_rpm) / (hi_rpm - lo_rpm)  # 0 at idle .. 1 near this engine's redline
+    pipe_hz = ch["pipe"]
     x = np.zeros(n)
     # Each cylinder has its own fixed character, the same every cycle: that repeat is the engine's "beat".
     character = [(1 + 0.12 * rng.standard_normal(), 1 + 0.05 * rng.standard_normal()) for _ in fire_deg]
@@ -71,20 +80,24 @@ def engine(rpm, fire_deg, pipe_hz, seconds=2.4):
             start = c * cycle + int(cycle * deg / 720.0)
             a = amp * (1 + 0.06 * rng.standard_normal())  # combustion is never quite the same twice
             pulse = 0.35 * a * np.exp(-k / (SR * (0.003 - 0.0015 * hi))) * rng.standard_normal(len(k))  # gas blast, kept soft
-            pulse += 2.2 * a * np.exp(-k / (SR * 0.005)) * np.sin(2 * np.pi * 70 * tone * k / SR)  # deep thump
+            pulse += 2.2 * a * np.exp(-k / (SR * 0.005)) * np.sin(2 * np.pi * ch["thump"] * tone * k / SR)  # deep thump
             np.add.at(x, (start + k) % n, pulse)
     # Exhaust: pipe echo (header length), pipe and silencer resonances, then the muffler's low-pass.
     echo = int(SR * 0.0045)
     for _ in range(2):
         x = x + 0.45 * np.roll(x, echo)
     body = resonator(x, pipe_hz, 1.2, True) * 3.0 + resonator(x, pipe_hz * 3.1, 2.0, True) * (0.8 + 1.2 * hi)
-    rasp = resonator(x, 1200 + 700 * hi, 1.5, True) * (0.04 + 0.16 * hi)  # just a hint of high-rev edge
-    y = onepole(onepole(body + rasp + 0.08 * x, 700 + 1500 * hi, True), 900 + 1800 * hi, True)  # well silenced
+    rasp = resonator(x, 1200 + 700 * hi, 1.5, True) * (0.04 + ch["rasp"] * hi)  # the high-rev edge
+    m = ch["muffle"]
+    y = onepole(onepole(body + rasp + 0.08 * x, (700 + 1500 * hi) * m, True), (900 + 1800 * hi) * m, True)  # silencer
     # Intake roar: air noise breathing with each firing.
     t = np.arange(n)
     breath = 0.5 + 0.5 * np.cos(2 * np.pi * t * len(fire_deg) / cycle)
     roar = onepole(rng.standard_normal(n), 400 + 900 * hi, True) * breath * (0.04 + 0.1 * hi)
     y = y / np.max(np.abs(y)) + roar
+    if ch["whine"]:  # straight-cut gears and cams: a thin whine that rises with the revs (whole cycles: loops clean)
+        f = round(rpm / 60 * 6 * n / SR) * SR / n
+        y += ch["whine"] * (0.3 + hi) * np.sin(2 * np.pi * f * t / SR)
     y = y - onepole(y, 30, True)  # no DC or sub-rumble
     return np.tanh(1.1 * y / np.max(np.abs(y)))  # light saturation: warm, not harsh
 
@@ -102,9 +115,9 @@ def pop():
 
 
 os.makedirs(OUT, exist_ok=True)
-for name, (rpms, fire_deg, pipe_hz) in ENGINES.items():
+for name, (rpms, fire_deg, ch) in ENGINES.items():
     for i, rpm in enumerate(rpms):
-        save(f"S_{name}{i}", engine(rpm, fire_deg, pipe_hz))
+        save(f"S_{name}{i}", engine(rpm, fire_deg, ch, rpms[0], rpms[-1]))
 save("S_Pop", pop())
 # Self-check: every loop is whole cycles long, so its last sample flows into its first.
 for name, (rpms, fire_deg, _) in ENGINES.items():

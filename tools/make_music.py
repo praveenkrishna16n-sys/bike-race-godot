@@ -1,5 +1,7 @@
-"""Calm menu music, synthesized: soft pads on a slow jazz-pop progression, a warm bass, sparse bell notes and
-a gentle reverb. 16 bars at 72 bpm (about 53 s) that loop seamlessly (tails wrap round to the start).
+"""Pre-race music, synthesized: a driving electronic loop for the menus and lobby, getting you ready to ride.
+A minor, i-VI-III-VII (Am F C G) at 112 bpm: four-on-the-floor kick, claps, offbeat hats, a pumping 16th-note
+bass, side-chained pads and a synth hook in the second half. 16 bars (about 34 s) that loop seamlessly (tails
+wrap round to the start).
 
 usage: blender -b --factory-startup --python tools/make_music.py -- assets/sounds
 """
@@ -8,13 +10,13 @@ import numpy as np
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 SR = 32000
-BEAT = 60.0 / 72
+BEAT = 60.0 / 112
 BAR = 4 * BEAT
-rng = np.random.default_rng(5)
+rng = np.random.default_rng(9)
 
-# One chord per bar (MIDI notes): Fmaj7 Em7 Dm7 Cmaj7 | Fmaj7 Em7 Am7 G6, played twice with a different melody.
-CHORDS = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59],
-          [53, 57, 60, 64], [52, 55, 59, 62], [45, 48, 52, 55], [43, 47, 50, 52]] * 2
+# One chord per bar (MIDI): Am F C G, four times; the hook comes in on bar 9.
+CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]] * 4
+HOOK = [76, 74, 72, 74, 76, 79, 76, 72, 74, 72, 71, 72, 74, 71, 67, 69]  # one note per eighth, two bars
 N = int(len(CHORDS) * BAR * SR)
 
 
@@ -27,33 +29,51 @@ def add_wrapped(out, start, sig):
     np.add.at(out, idx, sig)
 
 
+def saw(f, t, voices=(-0.006, 0.0, 0.006)):
+    x = np.zeros_like(t)
+    for d in voices:  # a few detuned saws: wide and warm
+        ph = (f * (1 + d) * t + rng.uniform(0, 1)) % 1.0
+        x += 2 * ph - 1
+    return x / len(voices)
+
+
 def pad_note(f, seconds):
     t = np.arange(int(seconds * SR)) / SR
-    env = np.minimum(1, t / 1.4) * np.minimum(1, np.maximum(0, (seconds - t) / 1.6))  # slow swell in and out
-    x = np.zeros_like(t)
-    for detune in (-0.004, 0.004):  # two voices a few cents apart: a gentle chorus
-        for k in range(1, 7):
-            x += np.sin(2 * np.pi * f * k * (1 + detune) * t + rng.uniform(0, 6.28)) / k ** 1.6
-    return x * env * (1 + 0.15 * np.sin(2 * np.pi * 0.2 * t))
+    env = np.minimum(1, t / 0.25) * np.minimum(1, np.maximum(0, (seconds - t) / 0.4))
+    return saw(f, t) * env
 
 
-def bell(f, seconds=2.5):
+def kick():
+    t = np.arange(int(0.32 * SR)) / SR
+    f = 45 + 110 * np.exp(-t / 0.035)  # pitch drops: a punchy thump
+    return np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.12)
+
+
+def noise_hit(seconds, decay, hp):
+    k = np.arange(int(seconds * SR))
+    x = rng.standard_normal(len(k)) * np.exp(-k / (SR * decay))
+    return x - lowpass(x, hp, loop=False)  # high-passed noise
+
+
+def clap():
+    x = noise_hit(0.25, 0.05, 900) * 0.8
+    for d in (0.008, 0.016):  # three quick slaps
+        x[int(d * SR):] += noise_hit(0.25 - d, 0.01, 900)[: len(x) - int(d * SR)] * 0.6
+    return x
+
+
+def pluck(f, seconds=0.5):
     t = np.arange(int(seconds * SR)) / SR
-    env = np.exp(-t / 0.7) * np.minimum(1, t / 0.004)
-    return env * (np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * 2 * f * t) + 0.08 * np.sin(2 * np.pi * 3.01 * f * t))
+    env = np.exp(-t / 0.18) * np.minimum(1, t / 0.003)
+    sq = np.sign(np.sin(2 * np.pi * f * t)) * 0.6 + np.sin(2 * np.pi * 2 * f * t) * 0.3
+    return sq * env
 
 
-def bass(f, seconds):
-    t = np.arange(int(seconds * SR)) / SR
-    env = np.minimum(1, t / 0.03) * np.exp(-t / 1.2)
-    return env * (np.sin(2 * np.pi * f * t) + 0.2 * np.sin(2 * np.pi * 2 * f * t))
-
-
-def lowpass(x, cutoff):
+def lowpass(x, cutoff, loop=True):
     a = np.exp(-2 * np.pi * cutoff / SR)
     y = np.empty_like(x)
     s = 0.0
-    for _ in range(2):  # twice round, so the filter state wraps across the loop seam
+    for _ in range(2 if loop else 1):  # twice round, so the filter state wraps across the loop seam
         for i in range(len(x)):
             s = a * s + (1 - a) * x[i]
             y[i] = s
@@ -73,29 +93,45 @@ def comb(x, delay, g):
 
 
 def reverb(x):
-    wet = sum(comb(x, int(SR * d), 0.78) for d in (0.0297, 0.0371, 0.0411, 0.0437)) / 4
-    return lowpass(wet, 3500)
+    wet = sum(comb(x, int(SR * d), 0.7) for d in (0.0297, 0.0371, 0.0411, 0.0437)) / 4
+    return lowpass(wet, 3000)
 
 
 pads = np.zeros(N)
-bells = np.zeros(N)
-low = np.zeros(N)
+bassl = np.zeros(N)
+drums = np.zeros(N)
+lead = np.zeros(N)
+K, C = kick(), clap()
 for bar, chord in enumerate(CHORDS):
     start = int(bar * BAR * SR)
     for m in chord:
-        add_wrapped(pads, start, pad_note(hz(m), BAR + 1.6))
-    for beat in (0, 2):
-        add_wrapped(low, start + int(beat * BEAT * SR), bass(hz(chord[0] - 12), BEAT * 2))
-    # Sparse melody on eighth notes, from the chord an octave or two up; quieter the second time round.
-    for eighth in range(8):
-        if rng.random() < (0.35 if bar < 8 else 0.25):
-            m = chord[rng.integers(0, 4)] + (12 if rng.random() < 0.7 else 24)
-            add_wrapped(bells, start + int(eighth * BEAT / 2 * SR), bell(hz(m)) * rng.uniform(0.5, 1.0))
+        add_wrapped(pads, start, pad_note(hz(m), BAR))
+    root = chord[0] - 24
+    for s16 in range(16):  # pumping 16th-note bass: root, octave on the offbeats
+        m = root + (12 if s16 % 4 == 2 else 0)
+        t = np.arange(int(BEAT / 4 * SR * 0.9)) / SR
+        add_wrapped(bassl, start + int(s16 * BEAT / 4 * SR), saw(hz(m), t, (0.0,)) * np.exp(-t / 0.09))
+    for beat in range(4):
+        b0 = start + int(beat * BEAT * SR)
+        add_wrapped(drums, b0, K)
+        if beat % 2 == 1 and bar >= 2:
+            add_wrapped(drums, b0, C * 0.5)
+        if bar >= 1:
+            add_wrapped(drums, b0 + int(BEAT / 2 * SR), noise_hit(0.06, 0.015, 6000) * 0.35)  # offbeat hat
+    if bar >= 8:  # the hook
+        for e in range(8):
+            add_wrapped(lead, start + int(e * BEAT / 2 * SR), pluck(hz(HOOK[(bar % 2) * 8 + e])))
 
-pads = lowpass(pads, 1600)
-mix = 0.55 * pads / np.max(np.abs(pads)) + 0.3 * bells / np.max(np.abs(bells)) + 0.35 * low / np.max(np.abs(low))
-mix = mix + 0.35 * reverb(mix)
-mix = np.tanh(1.2 * mix / np.max(np.abs(mix)))
+# Side-chain pump: pads and bass duck on every kick, the classic dance-music breathing.
+t = (np.arange(N) / SR) % BEAT
+pump = 1 - 0.65 * np.exp(-t / 0.09)
+pads = lowpass(pads, 1400) * pump
+bassl = lowpass(bassl, 600) * pump
+lead = lowpass(lead, 3500)
+norm = lambda x: x / (np.max(np.abs(x)) + 1e-9)
+mix = 0.4 * norm(pads) + 0.5 * norm(bassl) + 0.6 * norm(drums) + 0.3 * norm(lead)
+mix = mix + 0.25 * reverb(0.4 * norm(pads) + 0.3 * norm(lead))
+mix = np.tanh(1.3 * mix / np.max(np.abs(mix)))
 mix = mix / np.max(np.abs(mix)) * 0.7
 step = np.percentile(np.abs(np.diff(mix)), 99.9)
 print(f"seam step {abs(mix[0] - mix[-1]):.4f}, typical big step {step:.4f}")

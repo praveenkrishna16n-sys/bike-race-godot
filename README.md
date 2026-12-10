@@ -27,12 +27,12 @@ QUIT RACE.
 
    | Bike | Engine | Top speed | Torque | Handling | Engine sound |
    | --- | --- | --- | --- | --- | --- |
-   | Grand Prix | 1000cc V4 | 118 km/h | 0.98 | 0.90 | Four-cylinder |
-   | Superbike 750 | 750cc inline four | 114 km/h | 0.95 | 1.00 | Four-cylinder |
-   | Naked Triple | 900cc triple | 107 km/h | 1.15 | 0.98 | Four-cylinder |
-   | Street 125 | 125cc single | 100 km/h | 0.92 | 1.22 | Twin |
-   | Enduro | 450cc single | 102 km/h | 1.12 | 1.10 | Twin |
-   | Classic 750 | 750cc inline four | 110 km/h | 1.06 | 0.94 | Four-cylinder |
+   | Grand Prix | 1000cc V4 | 118 km/h | 0.98 | 0.90 | Big-bang V4: a growling bark |
+   | Superbike 750 | 750cc inline four | 114 km/h | 0.95 | 1.00 | Inline four: smooth, a high scream |
+   | Naked Triple | 900cc triple | 107 km/h | 1.15 | 0.98 | Triple: a howl |
+   | Street 125 | 125cc single | 100 km/h | 0.92 | 1.22 | Small single: a light put-put |
+   | Enduro | 450cc single | 102 km/h | 1.12 | 1.10 | Big single: deep thumps |
+   | Classic 750 | 750cc inline four | 110 km/h | 1.06 | 0.94 | Old four: mellow and warm |
 
    Torque multiplies how hard the bike pulls, handling how much grip it has in bends (1.00 = the plain 110 km/h
    bike). The garage shows them as bars. Fast bikes pull or turn worse, so none is best everywhere.
@@ -195,8 +195,8 @@ Or open `project.godot` in the Godot 4.7 editor and press Play.
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
 | `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
 | `tools/make_props.py` | Models the world in Blender: street lamps, traffic lights, railings, guard rails, the start gantry, four traffic cars (saloon, hatchback, van, bus, about 4k triangles each), nine buildings (stone, brick and glass, three heights, with window and shopfront textures that glow at night), trees, pines, bushes and rocks. Run `blender -b --factory-startup -P tools/make_props.py -- assets/props` |
-| `tools/make_engine_sounds.py` | Synthesizes the engines: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
-| `tools/make_music.py` | Synthesizes the calm menu music (53 s seamless loop) |
+| `tools/make_engine_sounds.py` | Synthesizes the engines: one per bike (V4, inline four, triple, 125 single, 450 single, classic four), four rev layers each, plus a backfire pop |
+| `tools/make_music.py` | Synthesizes the pre-race music for the menus and lobby: a driving electronic loop at 112 bpm (34 s, seamless) |
 | `tools/make_icon.py` | Renders the app icon (rounded tile, plus Android adaptive layers) |
 | `tools/decimate.py` | Cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
 | `tools/split_head.py` | Splits each rider's helmet off at the neck, so the head can turn |

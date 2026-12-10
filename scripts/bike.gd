@@ -20,7 +20,9 @@ var kick_side := 0.0           # -1/+1 while a kick is out (sent to the other ri
 var look := 0.0                # -1..1: which way the rider is looking (towards the nearest rider), set each frame
 var throttle_in := 0.0         # our own rider's throttle, for the engine sound
 
-const ENGINE_RPM := {"Four": [1700, 4600, 8200, 12000], "Twin": [1300, 3400, 5800, 8200]}  # tools/make_engine_sounds.py
+## Rev of each recorded layer, per engine (tools/make_engine_sounds.py); every bike has its own engine.
+const ENGINE_RPM := {"V4": [1800, 5000, 9000, 13500], "Four": [1700, 4600, 8200, 12500], "Triple": [1500, 4200, 7400, 10800],
+	"Single": [1900, 4800, 7800, 10500], "Thumper": [1300, 3400, 6000, 9000], "Classic": [1200, 3200, 5600, 8600]}
 const KICK_TIME := 0.55  # wind-up, snap out, pull back
 
 var _lean := 0.0
@@ -124,7 +126,7 @@ func set_model(i: int) -> void:
 	var b: Dictionary = Catalog.BIKES[i]
 	_front.position = Vector3(b.front[0], b.front[1], 0)
 	_rear.position = Vector3(b.rear[0], b.rear[1], 0)
-	if b.engine != _engine_set:  # four-cylinder or twin recordings
+	if b.engine != _engine_set:  # this bike's own engine recordings
 		_engine_set = b.engine
 		for j in 4:
 			_layers[j].stream = _looped("S_%s%d" % [b.engine, j])
