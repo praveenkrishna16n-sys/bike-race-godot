@@ -37,6 +37,9 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
    | Riverside Sprint | 1.9 km | Short, half town, half country |
    | Hill Country | 3.0 km | Almost all countryside |
 
+   They also pick the **time of day**: **Day**, **Sunset** (low, warm sun and long shadows) or **Night** (moonlight,
+   glowing street lamps, and a headlight on every bike).
+
 5. The host presses **START RACE**. The grid is drawn at random for the first race; after that it follows the
    previous race's finishing order. Three red lights come on, one a second, then **GO**. You can't move before GO.
 
@@ -101,8 +104,24 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
   - everyone else's **gap** to the winner
   - each rider's **best lap**, with the fastest of the race in purple
   - podium colours for the top three
+- While the results show, the camera circles your bike. Crossing the line cuts to a trackside camera first (in slow
+  motion when you race alone).
 - From the results the host can start another race (the grid follows this finishing order), and everyone can
   change bike.
+
+### Points, records and the ghost
+
+- **Points** during a race: **NEAR MISS** +50 for riding past a car close alongside, **OVERTAKE** +100 for moving
+  up a place, **CLEAN LAP** +200 for a lap without a crash. Events within 4 seconds of each other build a
+  **combo** (x2 up to x5); a crash breaks it.
+- **Slipstream:** tuck in 3-18 m behind another rider and you accelerate harder and reach a little more than the
+  normal top speed.
+- Your points from each race add up to your **career points** on the home page. Your **best lap** on each track
+  is kept on the device and shown on the results.
+- **Ghost:** in a solo race, your fastest lap on that track is replayed by a see-through bike, from lap 2 on (or
+  from lap 1 once a ghost is saved).
+- Sparks fly when you scrape a railing, the rear tyre smokes under hard braking, and streaks rush past above about
+  80 km/h.
 
 ### Leaving
 
@@ -156,12 +175,15 @@ Or open `project.godot` in the Godot 4.7 editor and press Play.
 | --- | --- |
 | `scripts/main.gd` | Builds the world, rides your bike, shows the other riders, bumps and kicks, chase camera, music, test switches |
 | `scripts/bike.gd` | Bike physics, lean, wheels, kick leg, head turn, crashes and invincibility, engine and wind sound |
-| `scripts/track.gd` | The three tracks, city and countryside scenery (cards in MultiMeshes), railings, lighting, traffic |
+| `scripts/track.gd` | The three tracks, city and countryside scenery (cards in MultiMeshes), railings, lighting for day, sunset and night, traffic |
 | `scripts/net.gd` | Home and room flow, Wi-Fi room discovery, the host referee, network sync and smoothing |
 | `scripts/web_host.gd` | While hosting, serves the browser version on port 7080 (game data packed from the app's own copy) |
 | `scripts/relay_peer.gd` | Godot multiplayer over the online relay in `server/` (ready, not deployed) |
 | `scripts/hud.gd` | Everything drawn on screen: menus, lobby, race panel, lights, results, minimap, speedometer, phone buttons |
 | `scripts/catalog.gd` | The six bikes and the credits |
+| `scripts/score.gd` | Points, combos and the near miss / overtake / clean lap pop-ups |
+| `scripts/profile.gd` | Career points and best laps, saved on the device |
+| `scripts/ghost.gd` | Records solo laps and replays the best one as a see-through bike |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
 | `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
 | `tools/make_engine_sounds.py` | Synthesizes the engines: four rev layers each for a four-cylinder and a twin, plus a backfire pop |
@@ -190,7 +212,7 @@ lists the compilers it needs. Then run `tools/build_all.sh`, which uses the four
 
 ## Test switches
 
-Arguments after `--`: `--solo`, `--host`, `--find`, `--autojoin`, `--autostart=S`, `--laps=N`, `--track=N`,
+Arguments after `--`: `--solo`, `--host`, `--find`, `--autojoin`, `--autostart=S`, `--laps=N`, `--track=N`, `--time=N` (0 day, 1 sunset, 2 night),
 `--autoride`, `--autokick`, `--touch` (phone buttons), `--bike=N`, `--startat=M` (metres into the lap),
 `--name=X`, `--shot=S` and `--shotname=F` (saves `shots/F.png` after S seconds, prints fps and standings, then
 quits).
@@ -220,11 +242,16 @@ godot --headless --path . res://tests/interp_test.tscn
 godot --headless --path . res://tests/lap_test.tscn
 ```
 
+```bash
+godot --headless --path . res://tests/ghost_test.tscn
+```
+
 - **traffic_test:** cars stop behind a rider in their lane, and riding into a car bumps under 50 km/h but crashes
   above it.
 - **speed_test:** 150cc acceleration (110 km/h top), and turning that gets much harder at speed.
 - **interp_test:** other riders move evenly even when their packets arrive unevenly.
 - **lap_test:** laps count from the first crossing, riding backwards can't time a fake lap, and the race ends after the last lap.
+- **ghost_test:** a recorded lap saves and loads back unchanged, and replays positions blended between samples.
 
 ## Credits
 

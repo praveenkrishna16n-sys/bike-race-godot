@@ -7,6 +7,7 @@ const MUTED := Color(0.72, 0.72, 0.74)
 const PURPLE := Color(0.75, 0.35, 1)
 
 var bike: Bike
+var score: Score
 var track: Track
 var touch_throttle := 0.0
 var touch_steer := 0.0
@@ -101,6 +102,8 @@ func _draw() -> void:
 	var me := Net.me()
 	var t := Net.now()
 	var race_on := Net.phase != Net.Phase.LOBBY
+	if race_on:
+		_draw_speed(vw, vh)
 
 	# ---- Top-left: race panel and live leaderboard, or the lobby's entry list
 	if race_on and not me.is_empty():
@@ -126,7 +129,7 @@ func _draw() -> void:
 		var entries := Net.riders.keys()
 		entries.sort_custom(func(a, b): return Net.riders[a].number < Net.riders[b].number)
 		var web_link := WebHost.address() if Net.web_host._server.is_listening() else ""
-		_panel(20 * s, 20 * s, 520 * s, (146 + 30 * entries.size() + (34 if web_link else 0)) * s)
+		_panel(20 * s, 20 * s, 520 * s, (190 + 30 * entries.size() + (34 if web_link else 0)) * s)
 		_label("RACE LOBBY", 40 * s, 28 * s, 1.1, ACCENT)
 		_label("%s  -  %d/%d riders" % [Net.room_name.left(22), entries.size(), Net.MAX_RIDERS], 40 * s, 62 * s, 0.65, MUTED)
 		# Track and laps: the host (or solo rider) chooses, everyone else sees the choice.
@@ -142,15 +145,21 @@ func _draw() -> void:
 			_small_button("LapsDown", "-", 420 * s, ty)
 			_small_button("LapsUp", "+", 494 * s, ty)
 		_label(str(Net.laps), 466 * s, ty + 6 * s, 0.9, ACCENT)
+		ty += 44 * s
+		_label("TIME", 40 * s, ty + 10 * s, 0.6, MUTED)
+		if pick:
+			_small_button("TimePrev", "<", 100 * s, ty)
+			_small_button("TimeNext", ">", 312 * s, ty)
+		_label(Track.TIMES[Net.tod].name, 146 * s, ty + 8 * s, 0.75)
 		for i in entries.size():
 			var r: Dictionary = Net.riders[entries[i]]
-			var y := (146 + 30 * i) * s
+			var y := (190 + 30 * i) * s
 			var mine: bool = entries[i] == Net.my_id()
 			draw_rect(Rect2(40 * s, y + 5 * s, 14 * s, 14 * s), Catalog.color(r.number))
 			_label("#%d  %s%s" % [r.number, r.name, "  (you)" if mine else ""], 64 * s, y, 0.7, ACCENT if mine else Color.WHITE)
 			_label(Catalog.BIKES[r.get("model", 0)].name, 300 * s, y + 2 * s, 0.6, MUTED)
 		if web_link:  # friends without the app join from any browser on this Wi-Fi
-			_label("In a browser: " + web_link, 40 * s, (146 + 30 * entries.size() + 4) * s, 0.7, ACCENT)
+			_label("In a browser: " + web_link, 40 * s, (190 + 30 * entries.size() + 4) * s, 0.7, ACCENT)
 
 	# ---- Centre: start lights with the starting grid, then results
 	var cx := vw * 0.5
@@ -184,6 +193,8 @@ func _draw() -> void:
 		_lights_heard = 0
 	if Net.phase == Net.Phase.FINISHED or (not me.is_empty() and me.finish >= 0):
 		_draw_results(order, cx, vh)
+	elif race_on and score:
+		_draw_score(cx, vh)
 
 	# ---- Top-right: buttons, then minimap
 	var bw := 280 * s
@@ -235,6 +246,9 @@ func _draw_home() -> void:
 	_label("LAN BIKE RACE", x, y, 2.4, ACCENT)
 	y += 70 * s
 	_label("Race your friends on the same Wi-Fi, or online", x, y, 0.9, MUTED)
+	var career := Profile.total_points()
+	if career > 0:
+		_label("Career points  %d" % career, x, y + 30 * s, 0.75, ACCENT)
 	y += 60 * s
 	_label("RIDER NAME  (%s to change)" % ("tap" if _touch_device else "type"), x, y, 0.7, MUTED)
 	y += 26 * s
@@ -308,6 +322,52 @@ func _draw_results(order: Array, cx: float, vh: float) -> void:
 		_label(time_text, x + w - 270 * s, y, 0.85, MUTED)
 		if r.best > 0:
 			_label(_clock(r.best), x + w - 130 * s, y, 0.85, PURPLE if r.best == fastest else MUTED)
+	if score:
+		var y := top + (104 + 40 * order.size() + 10) * s
+		_panel(x, y, w, 50 * s, 0.85)
+		_label("YOUR POINTS  %d" % score.points, x + 24 * s, y + 12 * s, 0.95, ACCENT)
+		var record := Profile.best_lap(Net.track_id)
+		if record > 0:
+			_label("Your record here  " + _clock(record), x + w - 300 * s, y + 15 * s, 0.75, MUTED)
+		for p in score.popups:  # NEW BEST LAP and friends still show on the results
+			if p.big:
+				_label(p.text, cx - 160 * s, y + 70 * s, 1.1, PURPLE)
+
+
+## Speed: streaks rushing past the screen edges above about 80 km/h, stronger near the top speed.
+func _draw_speed(vw: float, vh: float) -> void:
+	var k := clampf((absf(bike.speed) / Bike.TOP_SPEED - 0.72) / 0.28, 0, 1)
+	if k <= 0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Engine.get_process_frames() / 2  # new streaks every other frame: they flicker past
+	var c := Vector2(vw * 0.5, vh * 0.45)
+	for i in int(10 + 22 * k):
+		var a := rng.randf_range(0, TAU)
+		var dir := Vector2(cos(a), sin(a) * 0.6)
+		var r0 := rng.randf_range(0.55, 0.8) * vw * 0.5
+		var r1 := r0 + rng.randf_range(40, 140) * s * (0.5 + k)
+		draw_line(c + dir * r0, c + dir * r1, Color(1, 1, 1, 0.18 * k), 2.0 * s)
+
+
+## Points and combo at the top, event pop-ups rising above the bike, and the slipstream tag.
+func _draw_score(cx: float, vh: float) -> void:
+	var text := "%d" % score.points
+	_label(text, cx - text.length() * 11 * s, 22 * s, 1.6, Color.WHITE)
+	_label("POINTS", cx - 30 * s, 64 * s, 0.6, MUTED)
+	if score.combo > 1:
+		_label("x%d" % score.combo, cx + text.length() * 11 * s + 14 * s, 26 * s, 1.3, ACCENT)
+	if bike.draft > 0.5:
+		_label("SLIPSTREAM", cx - 62 * s, vh * 0.62, 0.9, Color(0.4, 0.85, 1))
+	var t := Time.get_ticks_msec() / 1000.0
+	var y := vh * 0.36
+	for p in score.popups:
+		var age: float = t - p.t
+		var fs := 1.2 if p.big else 1.0
+		var col := Color(PURPLE if p.big else ACCENT, clampf(1.6 - age, 0, 1))
+		var w := _font.get_string_size(p.text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(18 * fs * s)).x
+		_label(p.text, cx - w * 0.5, y - age * 40 * s, fs, col)
+		y += 34 * s
 
 
 func _draw_picker(x: float, y: float) -> void:
@@ -488,6 +548,8 @@ func _click(id: String) -> void:
 		"TrackNext": Net.set_track(Net.track_id + 1)
 		"LapsDown": Net.set_laps(Net.laps - 1)
 		"LapsUp": Net.set_laps(Net.laps + 1)
+		"TimePrev": Net.set_tod(Net.tod - 1)
+		"TimeNext": Net.set_tod(Net.tod + 1)
 		_:
 			if id.begins_with("Room"):
 				Net.join_listed(id.substr(4).to_int())

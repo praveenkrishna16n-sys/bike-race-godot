@@ -14,10 +14,11 @@ signal got_knocked(push: Vector3)  # another rider kicked us
 
 const PORT := 7071  # WebSocket race; not 7000, which macOS AirPlay Receiver holds
 const BEACON_PORT := 7001
-const PROTOCOL := 2  # in the room announcement; 1.1.0 sent none (it speaks 2), so a missing number counts as 2
+const PROTOCOL := 3  # in the room announcement; 1.1.0 sent none and speaks 2. 3 adds time of day to the race state
 const MAX_RIDERS := 8
 var laps := 3                 # chosen by the host in the lobby (--laps=N for tests)
 var track_id := 0             # index into Track.TRACKS, chosen by the host
+var tod := 0                  # time of day, index into Track.TIMES, chosen by the host
 const MAX_LAPS := 10
 const NUMBERS := [7, 12, 21, 33, 46, 58, 72, 93]
 enum Phase { LOBBY, COUNTDOWN, RACING, FINISHED }
@@ -64,7 +65,7 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(func(id: int): print("net: peer_disconnected ", id); riders.erase(id))
 	multiplayer.peer_connected.connect(func(id: int): print("net: peer_connected ", id))
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _fail("Could not join - is everyone on version 1.1 or newer?"))
+	multiplayer.connection_failed.connect(func(): _fail("Could not join - is everyone on version 1.2 or newer?"))
 	multiplayer.server_disconnected.connect(func(): _fail("Lost the connection (the host left, or the room is full)"))
 
 
@@ -285,6 +286,11 @@ func set_track(i: int) -> void:
 		track_id = posmod(i, Track.TRACKS.size())
 
 
+func set_tod(i: int) -> void:
+	if multiplayer.is_server() and not home and phase != Phase.COUNTDOWN and phase != Phase.RACING:
+		tod = posmod(i, Track.TIMES.size())
+
+
 func set_laps(n: int) -> void:
 	if multiplayer.is_server() and not home and phase != Phase.COUNTDOWN and phase != Phase.RACING:
 		laps = clampi(n, 1, MAX_LAPS)
@@ -394,7 +400,7 @@ func _process(dt: float) -> void:
 		for id in riders:
 			var r: Dictionary = riders[id]
 			packed[id] = [r.name, r.number, r.model, r.lap, r.progress, r.finish, r.best, r.grid, r.pos, r.yaw, r.speed, r.kick, r.get("t", now())]
-		_state.rpc(now(), phase, start_time, race_id, room_name, packed, track.car_distances() if track else PackedFloat32Array(), track_id, laps)
+		_state.rpc(now(), phase, start_time, race_id, room_name, packed, track.car_distances() if track else PackedFloat32Array(), track_id, laps, tod)
 	elif not me().is_empty():
 		var r := me()
 		_bike.rpc_id(1, r.pos, r.yaw, r.speed, r.model, r.get("kick", 0.0), r.get("t", now()))
@@ -420,7 +426,7 @@ func _bike(pos: Vector3, yaw: float, speed: float, model: int, kick_side: float,
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _state(host_now: float, host_phase: int, host_start: float, host_race: int, room: String, packed: Dictionary, cars: PackedFloat32Array, host_track: int, host_laps: int) -> void:
+func _state(host_now: float, host_phase: int, host_start: float, host_race: int, room: String, packed: Dictionary, cars: PackedFloat32Array, host_track: int, host_laps: int, host_tod: int) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
 	var offset := host_now - Time.get_ticks_msec() / 1000.0
@@ -429,6 +435,7 @@ func _state(host_now: float, host_phase: int, host_start: float, host_race: int,
 	start_time = host_start
 	track_id = clampi(host_track, 0, Track.TRACKS.size() - 1)
 	laps = clampi(host_laps, 1, MAX_LAPS)
+	tod = clampi(host_tod, 0, Track.TIMES.size() - 1)
 	room_name = room
 	if track:
 		track.set_car_distances(cars)
@@ -513,7 +520,7 @@ func _discover() -> void:
 	while _listen.get_available_packet_count() > 0:
 		var data = JSON.parse_string(_listen.get_packet().get_string_from_utf8())
 		var ip := _listen.get_packet_ip()
-		if data is Dictionary and data.get("game") == "bikerace" and int(data.get("v", PROTOCOL)) == PROTOCOL:
+		if data is Dictionary and data.get("game") == "bikerace" and int(data.get("v", 2)) == PROTOCOL:
 			var room := {"name": str(data.room), "ip": ip, "players": int(data.players), "max": int(data.max), "seen": t}
 			var i := rooms.find_custom(func(r): return r.ip == ip)
 			if i < 0:

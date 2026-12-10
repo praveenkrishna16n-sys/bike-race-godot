@@ -43,6 +43,11 @@ var _head: Node3D            # the helmet, split off at the neck by tools/split_
 var _head_basis := Basis()
 var _look := 0.0
 var _leg := Node3D.new()    # hip
+var _headlight := SpotLight3D.new()  # on at night
+var _sparks := CPUParticles3D.new()  # scraping a railing
+var _smoke := CPUParticles3D.new()   # hard braking at speed
+var silent := false  # the ghost: no engine, pops or headlight
+var draft := 0.0  # 0..1: tucked in behind another rider (slipstream), set by main each frame
 var _knee := Node3D.new()
 var _foot := Node3D.new()   # the boot's striking point
 var _wind := AudioStreamPlayer.new()
@@ -64,6 +69,15 @@ func _ready() -> void:
 	_pop.unit_size = 8.0
 	add_child(_pop)
 	_build_leg()
+	_headlight.position = Vector3(0.85, 0.95, 0)
+	_headlight.rotation_degrees = Vector3(-14, -90, 0)  # spotlights shine down -Z; turn it to the bike's +X, dipped onto the road
+	_headlight.spot_range = 45.0
+	_headlight.spot_angle = 28.0
+	_headlight.light_energy = 8.0
+	_headlight.light_color = Color(1, 0.95, 0.85)
+	_headlight.visible = false
+	add_child(_headlight)
+	_setup_particles()
 	_wind.stream = _looped("S_Wind")
 	_wind.volume_db = -80
 	add_child(_wind)
@@ -103,7 +117,58 @@ func set_model(i: int) -> void:
 		_engine_set = b.engine
 		for j in 4:
 			_layers[j].stream = _looped("S_%s%d" % [b.engine, j])
-			_layers[j].play()
+			if not silent:
+				_layers[j].play()
+
+
+## Sparks off railings and tyre smoke: cheap CPU particles, so they work in phone browsers too.
+func _setup_particles() -> void:
+	var dot := QuadMesh.new()
+	dot.size = Vector2(0.06, 0.06)
+	var hot := StandardMaterial3D.new()
+	hot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hot.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	hot.albedo_color = Color(1, 0.75, 0.3)
+	hot.emission_enabled = true
+	hot.emission = Color(1, 0.6, 0.2)
+	hot.emission_energy_multiplier = 4.0
+	dot.material = hot
+	_sparks.mesh = dot
+	_sparks.amount = 40
+	_sparks.lifetime = 0.45
+	_sparks.emitting = false
+	_sparks.direction = Vector3(-1, 0.6, 0)
+	_sparks.spread = 35.0
+	_sparks.initial_velocity_min = 4.0
+	_sparks.initial_velocity_max = 9.0
+	_sparks.gravity = Vector3(0, -12, 0)
+	_sparks.position = Vector3(0, 0.3, 0)
+	add_child(_sparks)
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.8, 0.8)
+	var grey := StandardMaterial3D.new()
+	grey.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	grey.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	grey.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	grey.vertex_color_use_as_albedo = true
+	puff.material = grey
+	_smoke.mesh = puff
+	_smoke.amount = 24
+	_smoke.lifetime = 0.9
+	_smoke.emitting = false
+	_smoke.local_coords = false  # the smoke stays where it was made as the bike rides away
+	_smoke.direction = Vector3(0, 1, 0)
+	_smoke.initial_velocity_min = 0.4
+	_smoke.initial_velocity_max = 1.2
+	_smoke.gravity = Vector3(0, 0.5, 0)
+	_smoke.scale_amount_min = 0.6
+	_smoke.scale_amount_max = 1.6
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.85, 0.85, 0.85, 0.5))
+	fade.set_color(1, Color(0.85, 0.85, 0.85, 0.0))
+	_smoke.color_ramp = fade
+	_smoke.position = Vector3(-0.7, 0.15, 0)
+	add_child(_smoke)
 
 
 ## A kicking leg (the rider model itself is one fixed pose): hip -> thigh -> knee -> shin -> boot, in riding leather.
@@ -192,14 +257,14 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	var at := track.along(position)
 	var max_speed := TOP_SPEED * 0.45 if absf(at.y) > Track.HALF + 1.0 else TOP_SPEED  # off the tarmac bleeds speed
 	if throttle > 0:
-		var x := clampf(speed / (TOP_SPEED * 1.03), 0, 1)
-		speed += 3.6 * throttle * dt * (1.0 - x * x)  # a 150cc commuter: 0-60 in ~5 s, 0-100 in ~12 s, 110 after ~18 s
+		var x := clampf(speed / (TOP_SPEED * (1.03 + 0.07 * draft)), 0, 1)  # a slipstream lifts the top speed a little
+		speed += 3.6 * (1.0 + 0.35 * draft) * throttle * dt * (1.0 - x * x)  # a 150cc commuter: 0-60 in ~5 s, 0-100 in ~12 s, 110 after ~18 s
 
 	elif throttle < 0:
 		speed += (9.0 if speed > 0 else 4.0) * throttle * dt
 	else:
 		speed -= signf(speed) * minf(absf(speed), 3.5 * dt)
-	speed = minf(speed, TOP_SPEED) if throttle >= 0 else speed
+	speed = minf(speed, TOP_SPEED * (1.0 + 0.07 * draft)) if throttle >= 0 else speed
 	if speed > max_speed:
 		speed = maxf(max_speed, speed - 25.0 * dt)
 	speed = maxf(speed, -6.0)
@@ -212,7 +277,8 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	position += fwd * speed * dt + knock * dt
 	knock = knock.move_toward(Vector3.ZERO, 14.0 * dt)
 
-	# Barriers: pavement and buildings in town, guard rails outside.
+	# Barriers: railings in town, guard rails outside.
+	var scraping := false
 	at = track.along(position)
 	var wall := track.wall_at(at.x)
 	if absf(at.y) > wall:
@@ -221,8 +287,10 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 		if absf(fwd.dot(out)) > 0.5:  # head-on: crash
 			crash(clampf(absf(speed) / 15.0, 0.3, 1.0))
 			speed *= -0.2
-		else:  # glancing: scrape along it
+		else:  # glancing: scrape along it, sparks flying
 			speed *= 0.92
+			scraping = absf(speed) > 6.0
+			_sparks.position = Vector3(0, 0.3, 0.35 * signf(at.y))
 	if _clock() >= invincible_until:
 		var hit := track.traffic_push(position)
 		var push: Vector3 = hit[0]
@@ -238,6 +306,8 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 			speed *= 0.15
 			position += push * 1.5
 	shake = move_toward(shake, 0.0, dt * 1.5)
+	_sparks.emitting = scraping
+	_smoke.emitting = throttle < -0.5 and speed > 12.0  # hard on the brakes at speed: the rear tyre smokes
 
 
 func crash(strength: float) -> void:
@@ -321,6 +391,7 @@ func animate(dt: float) -> void:
 		_front.rotation.z = -_front_angle
 		_rear.rotation.z = -_rear_angle
 	var t := _clock()
+	_headlight.visible = Net.tod == 2 and not silent
 	_look = lerpf(_look, look, clampf(dt * 6.0, 0, 1))
 	if _head:  # turn the head towards the other rider (positive yaw turns the face left)
 		_head.basis = Basis(Vector3.UP, -_look * 1.2) * _head_basis  # up to ~70 degrees: a clear look over the shoulder
@@ -329,6 +400,8 @@ func animate(dt: float) -> void:
 
 
 func _sound(dt: float) -> void:
+	if silent:
+		return
 	# Five-speed box: revs climb through each speed band, then drop at the shift.
 	var frac := clampf(absf(speed) / TOP_SPEED, 0, 1)
 	var bands := [0.0, 0.16, 0.34, 0.54, 0.76, 1.01]

@@ -10,6 +10,8 @@ var camera := Camera3D.new()
 var others := {}  # peer id -> Bike
 var _seen := {}   # peer id -> where their bike is drawn this frame
 var music := AudioStreamPlayer.new()
+var score := Score.new()
+var ghost := Ghost.new()
 
 var _args := OS.get_cmdline_user_args()
 var _autostart := -1.0
@@ -23,6 +25,9 @@ var _seen_yaw := {}
 const BIKE_LENGTH := 2.0  # centre-to-centre distance at which two bikes touch, nose to tail
 const BIKE_WIDTH := 0.85  # ...and side by side
 const LOOK_RANGE := 12.0  # riders look at (and kick towards) the nearest rider within this distance
+var _finish_cam_until := 0.0  # real time: the trackside camera at the line until then
+var _finish_cam := Vector3.ZERO
+var _finish_seen := false
 var _cam_yaw := 0.0  # the camera swings round after the bike instead of snapping with it
 
 
@@ -62,18 +67,24 @@ func _ready() -> void:
 	music.play()
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	add_child(score)
+	add_child(ghost)
+	hud.score = score
 	hud.bike = bike
 	hud._touch_device = hud._touch_device or "--touch" in _args
 	hud.track = track
 	layer.add_child(hud)
 	Net.entered_room.connect(func(): _switch_track(); bike.place(track.grid_slot(0)); _snap_camera())
 	Net.got_knocked.connect(bike.knocked)
+	Net.race_started.connect(score.reset)
+	Net.race_started.connect(func(): _finish_seen = false)
 	Net.race_started.connect(func(): bike.place(track.grid_slot(maxi(Net.me().get("grid", 1) - 1, 0))); _snap_camera())
 
 	if _arg("--name") != "":
 		Net.player_name = _arg("--name")
 	Net.laps = clampi(_arg("--laps", "3").to_int(), 1, Net.MAX_LAPS)
 	Net.track_id = clampi(_arg("--track", "0").to_int(), 0, Track.TRACKS.size() - 1)
+	Net.tod = clampi(_arg("--time", "0").to_int(), 0, Track.TIMES.size() - 1)
 	_autostart = _arg("--autostart", "-1").to_float()
 	_shot = _arg("--shot", "-1").to_float()
 	if "--solo" in _args:
@@ -125,9 +136,11 @@ func _process(dt: float) -> void:
 		for id in Net.standings():
 			var r: Dictionary = Net.riders[id]
 			print("rider #%d %s lap %d progress %.0f finish %.1f best %.1f" % [r.number, r.name, r.lap, r.progress, r.finish, r.best])
-		print("fps ", Engine.get_frames_per_second(), " shot saved; lap ", track.length, " m, city ends ", track.city_end, " m")
+		print("fps ", Engine.get_frames_per_second(), " shot saved; lap ", track.length, " m, city ends ", track.city_end, " m; points ", score.points, " combo ", score.combo)
 		get_tree().quit()
 
+	if track.tod != Net.tod:
+		track.set_time(Net.tod)
 	if track.id != Net.track_id:
 		_switch_track()
 		bike.place(track.grid_slot(0))
@@ -167,6 +180,9 @@ func _process(dt: float) -> void:
 	bike.ride(dt, clampf(throttle, -1, 1), clampf(steer, -1, 1), track)
 	bike.throttle_in = clampf(throttle, 0, 1)
 	_brawl(dt, steer)
+	score.update(bike, track)
+	_finish_moment()
+	ghost.update(dt, bike)
 	bike.animate(dt)
 	Net.report(bike.position, bike.rotation.y, bike.speed, bike.model, bike.kick_side)
 
@@ -230,6 +246,7 @@ func _brawl(dt: float, steer: float) -> void:
 	var right := fwd.cross(Vector3.UP)
 	var nearest := 0
 	var nearest_d := LOOK_RANGE
+	var drafting := false
 	for id in Net.riders:
 		if id == Net.my_id() or not _seen.has(id):
 			continue
@@ -241,6 +258,7 @@ func _brawl(dt: float, steer: float) -> void:
 		if rel.length() < nearest_d:
 			nearest_d = rel.length()
 			nearest = id
+		drafting = drafting or (ahead > 3.0 and ahead < 18.0 and absf(side) < 1.4)  # tucked in behind them: slipstream
 		var touching := absf(ahead) < BIKE_LENGTH and absf(side) < BIKE_WIDTH
 		if touching and not _contact.has(id):  # the moment of impact
 			if absf(ahead) > BIKE_LENGTH * 0.65:
@@ -257,6 +275,7 @@ func _brawl(dt: float, steer: float) -> void:
 				bike.position -= right * signf(side) * (BIKE_WIDTH - absf(side)) * 0.5
 		else:
 			_contact.erase(id)
+	bike.draft = move_toward(bike.draft, 1.0 if drafting and Net.can_ride() else 0.0, dt * 1.5)
 	var look_side := 0.0
 	if nearest:
 		look_side = signf(((_seen[nearest] as Vector3) - bike.position).dot(right)) * clampf(1.5 - nearest_d / LOOK_RANGE, 0, 1)
@@ -287,12 +306,40 @@ func _switch_track() -> void:
 	track.queue_free()
 	track = Track.new()
 	track.id = Net.track_id
+	track.tod = Net.tod
 	add_child(track)
 	Net.track = track
 	hud.track = track
 
 
+## Crossing the line: cut to a trackside camera for a moment (in slow motion when racing alone).
+func _finish_moment() -> void:
+	var real := Time.get_ticks_msec() / 1000.0
+	var me := Net.me()
+	if not _finish_seen and not Net.home and not me.is_empty() and me.finish >= 0:
+		_finish_seen = true
+		_finish_cam_until = real + 3.5
+		var fr := track.frame(track.along(bike.position).x + 14.0)
+		_finish_cam = fr[0] + (fr[2] as Vector3) * 5.5 + Vector3.UP * 1.3  # roadside, just past the line
+		if Net.solo:
+			Engine.time_scale = 0.35
+	if real >= _finish_cam_until and Engine.time_scale != 1.0:
+		Engine.time_scale = 1.0
+
+
 func _camera_target() -> Transform3D:
+	var up := Vector3.UP
+	var me := Net.me()
+	if not Net.home and Net.phase == Net.Phase.COUNTDOWN:  # start lights: sweep from in front of the bike round to behind it
+		var e := smoothstep(0.0, 1.0, (Net.now() - (Net.start_time - 3.0)) / 3.0)
+		var f := bike.global_basis.x
+		var eye := bike.position + Basis(up, (1.0 - e) * 2.6) * (-f * lerpf(9.0, 3.4, e)) + up * lerpf(4.5, 2.3, e)
+		return Transform3D(Basis(), eye).looking_at((bike.position + up).lerp(bike.position + f * 9.0 + up * 0.2, e))
+	if Time.get_ticks_msec() / 1000.0 < _finish_cam_until:  # the trackside camera follows the bike past
+		return Transform3D(Basis(), _finish_cam).looking_at(bike.position + up * 0.9)
+	if not Net.home and not me.is_empty() and me.finish >= 0:  # results: a slow orbit round the bike
+		var a := Time.get_ticks_msec() / 1000.0 * 0.3
+		return Transform3D(Basis(), bike.position + Vector3(cos(a), 0, sin(a)) * 6.5 + up * 2.4).looking_at(bike.position + up * 0.9)
 	var fwd := Basis(Vector3.UP, _cam_yaw).x
 	var eye := bike.position - fwd * 3.4 + Vector3.UP * 2.3  # close to the bike, but high enough to see traffic over the rider
 	return Transform3D(Basis(), eye).looking_at(bike.position + fwd * 9.0 + Vector3.UP * 0.2)  # aim down the road: bike sits low in the frame

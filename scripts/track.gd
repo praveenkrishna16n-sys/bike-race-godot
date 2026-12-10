@@ -23,6 +23,24 @@ const LANE_SPEED := [16.0, 13.0, 10.0]  # m/s, left to right; one speed per lane
 const CAR_EVERY := 90.0  # metres of road per car: busy enough to weave through
 
 var id := 0                  # which of TRACKS; set before adding to the tree
+var tod := 0                 # which of TIMES; set_time() changes it on the fly
+## Time of day: sun direction, colours and grading. Sunset is low, warm and long-shadowed; night is moonlit with
+## glowing street lamps (riders get headlights, see Bike).
+const TIMES := [
+	{"name": "Day", "sun_dir": Vector3(-62, 140, 0), "sun": Color(1, 0.92, 0.8), "sun_energy": 1.3, "top": Color(0.22, 0.45, 0.85),
+		"horizon": Color(0.68, 0.8, 0.92), "ambient": Color(0.8, 0.8, 0.82), "ambient_energy": 0.7, "fog": 0.0006, "glow": 0.4,
+		"saturation": 1.3, "contrast": 1.12, "lamps": 4.0},
+	{"name": "Sunset", "sun_dir": Vector3(-11, 160, 0), "sun": Color(1, 0.55, 0.28), "sun_energy": 1.5, "top": Color(0.2, 0.22, 0.48),
+		"horizon": Color(1, 0.56, 0.36), "ambient": Color(0.78, 0.6, 0.58), "ambient_energy": 0.55, "fog": 0.0009, "glow": 0.7,
+		"saturation": 1.35, "contrast": 1.18, "lamps": 6.0},
+	{"name": "Night", "sun_dir": Vector3(-38, 60, 0), "sun": Color(0.55, 0.65, 1), "sun_energy": 0.22, "top": Color(0.008, 0.012, 0.035),
+		"horizon": Color(0.05, 0.07, 0.16), "ambient": Color(0.4, 0.47, 0.72), "ambient_energy": 0.85, "fog": 0.0012, "glow": 1.1,
+		"saturation": 1.2, "contrast": 1.2, "lamps": 14.0},
+]
+var _sun := DirectionalLight3D.new()
+var _env := Environment.new()
+var _sky := ProceduralSkyMaterial.new()
+var _lamp_mat: StandardMaterial3D
 var centre := Vector3.ZERO   # middle of the track, and how far its road reaches from there
 var extent := 0.0
 var curve := Curve3D.new()
@@ -52,6 +70,7 @@ func _ready() -> void:
 	_build_countryside()
 	_build_start()
 	_build_traffic()
+	set_time(tod)  # last: needs the street lamps' material
 
 
 func _point(i: int) -> Vector3:
@@ -167,39 +186,44 @@ func _ribbon(half_width: float, y: float, d0: float, d1: float, mat: Material) -
 
 # ---------------------------------------------------------------- world
 func _build_lighting() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-62, 140, 0)  # high, from behind the start straight, so the street isn't in shade
-	sun.light_color = Color(1, 0.92, 0.8)  # warm afternoon sun
-	sun.light_energy = 1.3
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 120.0
 	if OS.has_feature("web") or OS.has_feature("mobile"):  # phones: shadows near the rider only, in 2 zones not 4
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 60.0
-	add_child(sun)
-	var env := Environment.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.22, 0.45, 0.85)
-	sky_mat.sky_horizon_color = Color(0.68, 0.8, 0.92)
-	sky_mat.ground_horizon_color = Color(0.68, 0.8, 0.92)
-	env.sky = Sky.new()
-	env.sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR  # neutral fill: sky fill turned shade blue
-	env.ambient_light_color = Color(0.8, 0.8, 0.82)
-	env.ambient_light_energy = 0.7
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.68, 0.78, 0.9)
-	env.fog_density = 0.0006
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.3
-	env.adjustment_contrast = 1.12
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_sun.directional_shadow_max_distance = 60.0
+	add_child(_sun)
+	_env.sky = Sky.new()
+	_env.sky.sky_material = _sky
+	_env.background_mode = Environment.BG_SKY
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR  # neutral fill: sky fill turned shade blue
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.glow_enabled = true
+	_env.fog_enabled = true
+	_env.adjustment_enabled = true
 	var we := WorldEnvironment.new()
-	we.environment = env
+	we.environment = _env
 	add_child(we)
+
+
+## Day, sunset or night: sun (or moon), sky, fill light, fog, grading and how bright the street lamps glow.
+func set_time(t: int) -> void:
+	tod = t
+	var p: Dictionary = TIMES[t]
+	_sun.rotation_degrees = p.sun_dir
+	_sun.light_color = p.sun
+	_sun.light_energy = p.sun_energy
+	_sky.sky_top_color = p.top
+	_sky.sky_horizon_color = p.horizon
+	_sky.ground_horizon_color = p.horizon
+	_env.ambient_light_color = p.ambient
+	_env.ambient_light_energy = p.ambient_energy
+	_env.fog_light_color = p.horizon
+	_env.fog_density = p.fog
+	_env.glow_intensity = p.glow
+	_env.glow_hdr_threshold = 0.8 if t == 2 else 1.0  # at night the lamps and headlights bloom
+	_env.adjustment_saturation = p.saturation
+	_env.adjustment_contrast = p.contrast
+	_lamp_mat.emission_energy_multiplier = p.lamps
 
 
 func _build_road() -> void:
@@ -316,7 +340,8 @@ func _build_city() -> void:
 	sphere.rings = 6
 	_batch(cyl, dark, poles)
 	_batch(box, dark, arms + housings)
-	_batch(box, _mat(Color(1, 0.85, 0.6), 0.3, 0, 4.0), lamps)
+	_lamp_mat = _mat(Color(1, 0.85, 0.6), 0.3, 0, 4.0)
+	_batch(box, _lamp_mat, lamps)
 	_batch(box, _mat(Color(0.9, 0.9, 0.86), 0.5), zebra)
 	_batch(sphere, _mat(Color(1, 0.05, 0), 0.3, 0, 6.0), reds)
 
