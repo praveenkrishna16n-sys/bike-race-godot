@@ -29,15 +29,16 @@ var tod := 0                 # which of TIMES; set_time() changes it on the fly
 ## Time of day: sun direction, colours and grading. Sunset is low, warm and long-shadowed; night is moonlit with
 ## glowing street lamps (riders get headlights, see Bike).
 const TIMES := [
-	{"name": "Day", "sun_dir": Vector3(-62, 140, 0), "sun": Color(1, 0.92, 0.8), "sun_energy": 1.3, "top": Color(0.22, 0.45, 0.85),
-		"horizon": Color(0.68, 0.8, 0.92), "ambient": Color(0.8, 0.8, 0.82), "ambient_energy": 0.7, "fog": 0.0006, "glow": 0.4,
-		"saturation": 1.3, "contrast": 1.12, "lamps": 4.0},
-	{"name": "Sunset", "sun_dir": Vector3(-11, 160, 0), "sun": Color(1, 0.55, 0.28), "sun_energy": 1.5, "top": Color(0.2, 0.22, 0.48),
-		"horizon": Color(1, 0.56, 0.36), "ambient": Color(0.78, 0.6, 0.58), "ambient_energy": 0.55, "fog": 0.0009, "glow": 0.7,
-		"saturation": 1.35, "contrast": 1.18, "lamps": 6.0},
-	{"name": "Night", "sun_dir": Vector3(-38, 60, 0), "sun": Color(0.55, 0.65, 1), "sun_energy": 0.22, "top": Color(0.008, 0.012, 0.035),
-		"horizon": Color(0.05, 0.07, 0.16), "ambient": Color(0.4, 0.47, 0.72), "ambient_energy": 0.85, "fog": 0.0012, "glow": 1.1,
-		"saturation": 1.2, "contrast": 1.2, "lamps": 14.0},
+	# Natural grading: AgX tonemapping (soft highlights), close to neutral saturation, a hazy horizon.
+	{"name": "Day", "sun_dir": Vector3(-55, 140, 0), "sun": Color(1, 0.95, 0.87), "sun_energy": 1.6, "top": Color(0.24, 0.47, 0.82),
+		"horizon": Color(0.74, 0.8, 0.86), "ambient": Color(0.74, 0.78, 0.84), "ambient_energy": 0.75, "fog": 0.0006, "glow": 0.25,
+		"saturation": 1.18, "contrast": 1.08, "exposure": 1.15, "lamps": 4.0},
+	{"name": "Sunset", "sun_dir": Vector3(-11, 160, 0), "sun": Color(1, 0.62, 0.36), "sun_energy": 1.7, "top": Color(0.26, 0.3, 0.5),
+		"horizon": Color(0.95, 0.66, 0.48), "ambient": Color(0.72, 0.64, 0.64), "ambient_energy": 0.6, "fog": 0.0009, "glow": 0.5,
+		"saturation": 1.2, "contrast": 1.08, "exposure": 1.15, "lamps": 6.0},
+	{"name": "Night", "sun_dir": Vector3(-38, 60, 0), "sun": Color(0.62, 0.7, 0.95), "sun_energy": 0.25, "top": Color(0.01, 0.015, 0.035),
+		"horizon": Color(0.06, 0.08, 0.14), "ambient": Color(0.42, 0.48, 0.66), "ambient_energy": 0.9, "fog": 0.0014, "glow": 0.9,
+		"saturation": 1.0, "contrast": 1.06, "exposure": 1.2, "lamps": 14.0},
 ]
 var _sun := DirectionalLight3D.new()
 var _env := Environment.new()
@@ -200,7 +201,7 @@ func _build_lighting() -> void:
 	_env.sky.sky_material = _sky
 	_env.background_mode = Environment.BG_SKY
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR  # neutral fill: sky fill turned shade blue
-	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	_env.glow_enabled = true
 	_env.fog_enabled = true
 	_env.adjustment_enabled = true
@@ -227,6 +228,7 @@ func set_time(t: int) -> void:
 	_env.glow_hdr_threshold = 0.8 if t == 2 else 1.0  # at night the lamps and headlights bloom
 	_env.adjustment_saturation = p.saturation
 	_env.adjustment_contrast = p.contrast
+	_env.tonemap_exposure = p.exposure
 	_lamp_mat.emission_energy_multiplier = p.lamps
 	for m in _glow_mats:
 		m.emission_energy_multiplier = [0.0, 0.4, 1.2][t]
@@ -238,12 +240,12 @@ func _build_road() -> void:
 	plane.size = Vector2(4000, 4000)
 	ground.mesh = plane
 	ground.position = centre
-	ground.material_override = _mat(Color(0.2, 0.42, 0.1), 0.95)
+	ground.material_override = _mat(Color(0.24, 0.35, 0.12), 0.95)  # meadow, not lawn-green
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 	_ribbon(HALF + 6.0, 0.03, 0.0, city_end, _mat(Color(0.62, 0.6, 0.57), 0.85))      # pavements
-	_ribbon(HALF + 2.5, 0.02, city_end, length, _mat(Color(0.42, 0.33, 0.22), 0.95))   # dirt shoulders
-	_ribbon(HALF, 0.06, 0.0, length, _mat(Color(0.16, 0.16, 0.17), 0.75))              # tarmac
+	_ribbon(HALF + 2.5, 0.02, city_end, length, _mat(Color(0.42, 0.36, 0.28), 0.95))   # dirt shoulders
+	_ribbon(HALF, 0.06, 0.0, length, _mat(Color(0.19, 0.19, 0.2), 0.8))                  # tarmac
 	var box := BoxMesh.new()
 	var lines := []
 	var d := 0.0
@@ -406,7 +408,7 @@ func _build_countryside() -> void:
 		var r := extent + rng.randf_range(350, 500)  # hills stay clear of the road on every track
 		var size := rng.randf_range(300, 600)
 		hills.append(_xf(centre + Vector3(cos(a) * r, -size * 0.3, sin(a) * r), Vector3.ONE * size))
-	_batch(sphere, _mat(Color(0.16, 0.38, 0.1), 0.95), hills)
+	_batch(sphere, _mat(Color(0.22, 0.3, 0.14), 0.95), hills)
 	# A ring of baked mountain-range cards (400 x 100 m each) round the world, overlapping in two rows.
 	var mountains := []
 	for i in 18:

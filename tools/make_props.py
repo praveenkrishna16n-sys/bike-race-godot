@@ -550,7 +550,7 @@ def buildings():
 def tree():
     reset()
     bark = mat("Bark", (0.25, 0.17, 0.1), 0.9)
-    leaves = [mat("Leaves", (0.13, 0.33, 0.07), 0.85), mat("LeavesLight", (0.2, 0.42, 0.1), 0.85)]
+    leaves = [mat("Leaves", (0.15, 0.25, 0.08), 0.85), mat("LeavesLight", (0.22, 0.31, 0.11), 0.85)]
     bm = bmesh.new()
     cyl(bm, (0, 0, 0), (0, 0, 3.6), 0.28, 0.16, seg=6)
     cyl(bm, (0, 0, 2.6), (0.9, 0.4, 4.0), 0.1, 0.06, seg=5)
@@ -569,7 +569,7 @@ def tree():
 def pine():
     reset()
     bark = mat("Bark", (0.25, 0.17, 0.1), 0.9)
-    needles = mat("Needles", (0.06, 0.22, 0.1), 0.85)
+    needles = mat("Needles", (0.09, 0.17, 0.1), 0.85)
     bm = bmesh.new()
     cyl(bm, (0, 0, 0), (0, 0, 2.2), 0.22, 0.15, seg=6)
     parts = [obj("trunk", bm, bark)]
@@ -591,7 +591,7 @@ def bush():
     bm = bmesh.new()
     for i, (c, r) in enumerate([((0, 0, 0.45), 0.6), ((0.45, 0.2, 0.35), 0.45), ((-0.4, -0.15, 0.35), 0.45)]):
         blob(bm, c, r, (1, 1, 0.8), 0.18, 2, 20 + i)
-    export("SM_Bush", [obj("bush", bm, mat("Leaves", (0.13, 0.33, 0.07), 0.85))])
+    export("SM_Bush", [obj("bush", bm, mat("Leaves", (0.17, 0.26, 0.09), 0.85))])
 
 
 def rock():
