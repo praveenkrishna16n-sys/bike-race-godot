@@ -14,6 +14,7 @@ var touch_steer := 0.0
 var screen := "main"  # which menu screen: main, play, join, garage, profile at home; "" or garage in a room
 var _was_home := true
 var _quit_armed_until := 0.0  # QUIT RACE was tapped once; a second tap before this time quits
+var _paused_at := 0.0  # solo pause began at this real time; the race clock skips the paused stretch
 var touch_kick := false  # the KICK pad was tapped this frame; main clears it
 
 var s := 1.0  # UI scale for the current screen height
@@ -32,6 +33,7 @@ var _touch_device := OS.has_feature("mobile") or OS.has_feature("web_android") o
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	process_mode = Node.PROCESS_MODE_ALWAYS  # the pause menu works while the solo race is frozen
 	_font = ThemeDB.fallback_font
 	for b in Catalog.BIKES:
 		_cards.append(load("res://assets/ui/T_Bike_%s.png" % b.id))
@@ -84,6 +86,7 @@ func _draw() -> void:
 	_hits.clear()
 	if s <= 0.05:  # before the first layout pass
 		return
+	_sync_pause()
 	if OS.has_feature("web") and _touch_device and size.y > size.x:  # a phone browser held upright: the game needs landscape
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.035))
 		var k := size.x / 720.0
@@ -204,17 +207,18 @@ func _draw() -> void:
 		_lights_heard = 0
 	if Net.phase == Net.Phase.FINISHED or (not me.is_empty() and me.finish >= 0):
 		_draw_results(order, cx, vh)
-	elif race_on and score:
+	elif Net.phase == Net.Phase.RACING and score:  # not during the start lights
 		_draw_score(cx, vh)
 
 	# ---- Top-right: buttons, then minimap
 	var bw := 280 * s
 	var bx := vw - bw - 20 * s
 	var by := 20 * s
-	if Net.is_host():
+	var between := Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED
+	if Net.is_host() and between:
 		_button("Start", "RESTART RACE" if race_on else "START RACE", bx, by, bw)
 		by += 58 * s
-	elif Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED:
+	elif between:
 		_panel(bx, by, bw, 40 * s)
 		_label("Waiting for the host to start", bx + 16 * s, by + 10 * s, 0.65)
 		by += 48 * s
@@ -223,10 +227,8 @@ func _draw() -> void:
 		by += 58 * s
 		_button("Leave", "MENU  -  RACE FRIENDS" if Net.solo else ("CLOSE ROOM" if Net.is_host() else "LEAVE ROOM"), bx, by, bw)
 		by += 58 * s
-	else:  # mid-race: quit to the home page, with a second tap to confirm so a stray touch can't end your race
-		var sure := Time.get_ticks_msec() / 1000.0 < _quit_armed_until
-		var what := "QUIT RACE" if Net.solo or not Net.is_host() else "QUIT  (ENDS RACE FOR ALL)"
-		_button("Quit", "TAP AGAIN TO QUIT" if sure else what, bx, by, bw)
+	else:  # mid-race: a small pause button; restart and quit live in the pause menu
+		_button("Pause", "II   PAUSE", bx + bw - 150 * s, by, 150 * s)
 		by += 58 * s
 	if not Net.status.is_empty():
 		_label(Net.status, bx, by, 0.75, MUTED)
@@ -247,13 +249,15 @@ func _draw() -> void:
 		for i in 5:
 			var down := ready and _touches.values().any(func(p): return pads[i].has_point(p))
 			_draw_pad(i, pads[i].get_center(), pads[i].size.x * 0.5, down, ready)
+	if screen == "pause":
+		_draw_pause()
 
 
 # ---------------------------------------------------------------- menu screens
 ## Home: MAIN -> RACE (solo, host, find) -> RACES TO JOIN, plus GARAGE and PROFILE. In a room, GARAGE opens from the
 ## lobby. BACK (button, Esc, phone back gesture) goes up one screen.
 func _draw_home() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3 if screen == "garage" else 0.82))  # the world idles behind
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3 if screen == "garage" else 0.55))  # the world idles behind
 	match screen:
 		"play": _draw_play()
 		"join": _draw_join()
@@ -348,8 +352,8 @@ func _draw_garage() -> void:
 	_label("ENGINE  " + b.motor, x, y + 46 * s, 0.75, ACCENT)
 	y += 90 * s
 	# Bars from the slowest to the best value among the six, so the differences are easy to see.
-	for row in [["SPEED", b.top, 88.0, 120.0, "%d km/h" % b.top], ["TORQUE", b.torque, 0.75, 1.2, ""],
-			["HANDLING", b.handling, 0.75, 1.25, ""]]:
+	for row in [["SPEED", b.top, 88.0, 120.0, "%d km/h" % b.top], ["TORQUE", b.torque, 0.75, 1.2, "%d%%" % roundi(b.torque * 100)],
+			["HANDLING", b.handling, 0.75, 1.25, "%d%%" % roundi(b.handling * 100)]]:
 		_label(row[0], x, y, 0.65, MUTED)
 		var k := clampf((row[1] - row[2]) / (row[3] - row[2]), 0.05, 1.0)
 		draw_rect(Rect2(x + 110 * s, y + 4 * s, 180 * s, 12 * s), Color(1, 1, 1, 0.12))
@@ -395,9 +399,43 @@ func _back() -> void:
 	elif screen == "garage":
 		screen = ""
 	elif Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING:
-		_click("Quit")
+		screen = "" if screen == "pause" else "pause"
 	else:
 		Net.leave()
+
+
+## Mid-race menu. Solo freezes the world and the clock; with friends the race goes on behind it.
+func _draw_pause() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.6))
+	var w := 360 * s
+	var x := (size.x - w) * 0.5
+	var y := size.y * 0.28
+	_label("PAUSED" if Net.solo else "RACE MENU", x, y, 1.8, ACCENT)
+	if not Net.solo:
+		_label("The race goes on while this is open", x, y + 52 * s, 0.7, MUTED)
+	y += 90 * s
+	_button("Resume", "RESUME", x, y, w)
+	y += 62 * s
+	if Net.is_host():
+		_button("Start", "RESTART RACE", x, y, w)
+		y += 62 * s
+	var sure := Time.get_ticks_msec() / 1000.0 < _quit_armed_until
+	_button("Quit", "TAP AGAIN TO QUIT" if sure else ("QUIT RACE" if Net.solo or not Net.is_host() else "QUIT  (ENDS RACE FOR ALL)"), x, y, w)
+
+
+## Freeze a solo race while the pause menu is open; drop the menu once the race is over or left.
+func _sync_pause() -> void:
+	if screen == "pause" and (Net.home or not (Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING)):
+		screen = "main" if Net.home else ""
+	var want := screen == "pause" and Net.solo
+	if want == get_tree().paused:
+		return
+	var real := Time.get_ticks_msec() / 1000.0
+	if want:
+		_paused_at = real
+	else:
+		Net._clock_offset -= real - _paused_at  # the race clock skips the pause
+	get_tree().paused = want
 
 
 func _notification(what: int) -> void:
@@ -619,10 +657,12 @@ func _input(event: InputEvent) -> void:
 	if Net.home and screen == "profile" and event is InputEventKey and event.pressed and not event.echo:  # rider name
 		if event.keycode == KEY_BACKSPACE:
 			Net.player_name = Net.player_name.left(-1)
+			Profile.set_rider("name", Net.player_name)
 		elif event.unicode >= 32 and event.unicode < 127 and Net.player_name.length() < 14:
 			var ch := char(event.unicode).to_upper()
 			if ch == " " or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
 				Net.player_name += ch
+				Profile.set_rider("name", Net.player_name)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -663,10 +703,17 @@ func _click(id: String) -> void:
 		"Quit":
 			if Time.get_ticks_msec() / 1000.0 < _quit_armed_until:
 				_quit_armed_until = 0.0
+				screen = ""
+				_sync_pause()  # unfreeze before leaving resets the clock
 				Net.leave()
 			else:
 				_quit_armed_until = Time.get_ticks_msec() / 1000.0 + 3.0
-		"Start": Net.start_race()
+		"Pause": screen = "pause"
+		"Resume": screen = ""
+		"Start":
+			screen = ""
+			_sync_pause()  # unfreeze before the new race reads the clock
+			Net.start_race()
 		"TrackPrev": Net.set_track(Net.track_id - 1)
 		"TrackNext": Net.set_track(Net.track_id + 1)
 		"LapsDown": Net.set_laps(Net.laps - 1)
@@ -680,3 +727,4 @@ func _click(id: String) -> void:
 				Net.join_listed(id.substr(4).to_int())
 			elif id.begins_with("Bike"):
 				Net.bike_model = id.substr(4).to_int()
+				Profile.set_rider("bike", Net.bike_model)

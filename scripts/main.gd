@@ -44,7 +44,10 @@ func _ready() -> void:
 	Net.track = track
 	bike.local = true
 	add_child(bike)
-	Net.bike_model = clampi(_arg("--bike", "0").to_int(), 0, Catalog.BIKES.size() - 1)
+	Net.bike_model = clampi(_arg("--bike", str(Profile.rider("bike", 0))).to_int(), 0, Catalog.BIKES.size() - 1)
+	if Profile.rider("name", "") == "":  # first launch: keep the random name from now on
+		Profile.set_rider("name", Net.player_name)
+	Net.player_name = Profile.rider("name", Net.player_name)
 	bike.set_model(Net.bike_model)
 	bike.place(track.grid_slot(0))
 	camera.far = 6000.0
@@ -338,7 +341,7 @@ func _camera_target() -> Transform3D:
 		return Transform3D(Basis(), eye).looking_at((bike.position + up).lerp(bike.position + f * 9.0 + up * 0.2, e))
 	if Time.get_ticks_msec() / 1000.0 < _finish_cam_until:  # the trackside camera follows the bike past
 		return Transform3D(Basis(), _finish_cam).looking_at(bike.position + up * 0.9)
-	if hud.screen == "garage" or (not Net.home and not me.is_empty() and me.finish >= 0):  # garage and results: a slow orbit round the bike
+	if Net.home or hud.screen == "garage" or (not Net.home and not me.is_empty() and me.finish >= 0):  # menus, garage and results: a slow orbit round the bike
 		var a := Time.get_ticks_msec() / 1000.0 * 0.3
 		return Transform3D(Basis(), bike.position + Vector3(cos(a), 0, sin(a)) * 6.5 + up * 2.4).looking_at(bike.position + up * 0.9)
 	var fwd := Basis(Vector3.UP, _cam_yaw).x

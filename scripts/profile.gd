@@ -36,3 +36,14 @@ static func offer_lap(track: int, lap_time: float) -> bool:
 	cfg.set_value("best_lap", str(track), lap_time)
 	cfg.save(PATH)
 	return true
+
+
+## The rider's saved name and bike, or default when not saved yet.
+static func rider(key: String, default: Variant) -> Variant:
+	return _cfg().get_value("rider", key, default)
+
+
+static func set_rider(key: String, value: Variant) -> void:
+	var cfg := _cfg()
+	cfg.set_value("rider", key, value)
+	cfg.save(PATH)

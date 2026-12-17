@@ -11,9 +11,9 @@ It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at abo
 ### Getting a race going
 
 The menu works in screens, like most games: the main menu has **RACE**, **GARAGE** (pick your bike, with the
-camera circling it), **PROFILE** (rider name, career points, best lap on each track) and **QUIT GAME**. **BACK**,
-Esc or the phone's back gesture goes up one screen; in a room it leaves the lobby, and mid-race it works like
-QUIT RACE.
+camera circling it), **PROFILE** (rider name, career points, best lap on each track) and **QUIT GAME**. Your rider name and bike are remembered
+between launches. **BACK**, Esc or the phone's back gesture goes up one screen; in a room it leaves the lobby, and
+mid-race it opens the pause menu.
 
 1. Set your rider name in **PROFILE**.
 2. Open **RACE** and choose a mode:
@@ -133,8 +133,9 @@ QUIT RACE.
 
 ### Leaving
 
-- **QUIT RACE** (top right, mid-race) takes you back to the home page. Tap it twice within 3 s, so a stray
-  touch can't end your race.
+- **PAUSE** (top right, mid-race, or Esc) opens a menu with **RESUME**, **RESTART RACE** (host only) and
+  **QUIT RACE**. A solo race freezes, clock included; with friends the race goes on behind the menu.
+- **QUIT RACE** takes you back to the home page. Tap it twice within 3 s, so a stray touch can't end your race.
 - When the **host** quits or closes the room, the race ends for everyone.
 - On phones the game closes completely when you leave the app.
 
