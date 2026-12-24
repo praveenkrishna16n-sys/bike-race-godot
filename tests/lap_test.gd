@@ -1,7 +1,8 @@
 extends Node
 ## Run: godot --headless --path . res://tests/lap_test.tscn
 ## Self-check of the host's lap counting: the first crossing from the grid starts lap 1, riding back over the line
-## takes a lap off and can't time a fake one, lap 1 sets no best lap, and the race ends after the last lap.
+## takes a lap off and can't time a fake one, lap 1 sets no best lap, joining after GO costs no lap, and the race ends
+## after the last lap.
 
 var track: Track
 var r: Dictionary
@@ -31,6 +32,15 @@ func _ready() -> void:
 	await at(5.0)
 	assert(r.lap == 2 and r.best > 0 and r.finish < 0, "a full lap: lap 2, best lap set, still racing")
 	var best: float = r.best
+	Net._add_rider(2, "LATE", 0)  # joins after GO: the referee looks before their bike has reported in
+	Net._referee()
+	r = Net.riders[2]
+	await at(L - 12.0)
+	assert(r.lap == 0, "a late joiner on the grid: lap 0")
+	await at(5.0)
+	assert(r.lap == 1, "a late joiner's first crossing starts lap 1")
+	Net.riders.erase(2)
+	r = Net.riders[1]
 	await at(L * 0.5)
 	await at(L - 5.0)
 	await at(5.0)

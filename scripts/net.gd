@@ -276,7 +276,8 @@ func _add_rider(id: int, rider_name: String, model: int) -> void:
 			number = n
 			break
 	riders[id] = {"name": rider_name.left(14), "number": number, "model": clampi(model, 0, Catalog.BIKES.size() - 1),
-		"lap": 0, "progress": 0.0, "finish": -1.0, "best": -1.0, "grid": 0, "pos": Vector3.ZERO, "yaw": 0.0, "speed": 0.0, "kick": 0.0,
+		"lap": 0, "progress": 0.0, "finish": -1.0, "best": -1.0, "grid": 0, "yaw": 0.0, "speed": 0.0, "kick": 0.0,
+		"pos": track.grid_slot(0).origin if track else Vector3.ZERO,  # zero is on the line: from there to the grid would cost a lap
 		"last_dist": -1.0, "lap_start": 0.0, "timed_lap": 0}
 
 
