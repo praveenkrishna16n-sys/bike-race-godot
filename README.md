@@ -2,7 +2,7 @@
 
 A motorcycle race for friends on the same Wi-Fi, made with Godot 4.7. Up to 8 riders, six bikes, three tracks
 through town and countryside, real traffic to weave through, and a bit of trolling: kick your rivals off line.
-It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at about 25-30 MB per download.
+It runs on Mac (Apple Silicon), Windows, Android and in a browser (solo), at under 40 MB per download.
 
 **[Website and downloads](https://praveenkrishna16n-sys.github.io/bike-race-godot/)** · **[Play in your browser](https://praveenkrishna16n-sys.github.io/bike-race-godot/play/)** · **[Latest release](https://github.com/praveenkrishna16n-sys/bike-race-godot/releases/latest)**
 
@@ -22,8 +22,8 @@ mid-race it opens the pause menu.
    - **FIND ON WI-FI**: opens **RACES TO JOIN**, listing the rooms on your Wi-Fi; **JOIN** one.
    - **No app? Use a browser.** While an app hosts, its lobby shows an address such as `http://192.168.1.20:7080`.
      Anyone on the same Wi-Fi opens it in a browser and taps **JOIN THE WI-FI RACE**.
-3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. **GARAGE - CHANGE
-   BIKE** picks from the six bikes:
+3. In the **lobby**, every rider gets a race number (#7, #12, #21, ...) and waits on the grid. **CHANGE BIKE**
+   picks from the six bikes:
 
    | Bike | Engine | Top speed | Torque | Handling | Engine sound |
    | --- | --- | --- | --- | --- | --- |
@@ -183,29 +183,39 @@ Or open `project.godot` in the Godot 4.7 editor and press Play.
 | File | What it does |
 | --- | --- |
 | `scripts/main.gd` | Builds the world, rides your bike, shows the other riders, bumps and kicks, chase camera, music, test switches |
-| `scripts/bike.gd` | Bike physics, lean, wheels, kick leg, head turn, crashes and invincibility, engine and wind sound |
-| `scripts/track.gd` | The three tracks, city and countryside scenery (models from `tools/make_props.py` in MultiMeshes), railings, lighting for day, sunset and night, traffic |
+| `scripts/bike.gd` | Bike physics, lean, wheels, the rider's kick, head turn, crashes and invincibility, engine and wind sound |
+| `scripts/track.gd` | The three tracks, city and countryside scenery (models from `assets/world` in MultiMeshes), railings, lighting for day, sunset and night, traffic |
 | `scripts/net.gd` | Home and room flow, Wi-Fi room discovery, the host referee, network sync and smoothing |
 | `scripts/web_host.gd` | While hosting, serves the browser version on port 7080 (game data packed from the app's own copy) |
 | `scripts/relay_peer.gd` | Godot multiplayer over the online relay in `server/` (ready, not deployed) |
 | `scripts/hud.gd` | Everything drawn on screen: menus, lobby, race panel, lights, results, minimap, speedometer, phone buttons |
-| `scripts/catalog.gd` | The six bikes and the credits |
+| `scripts/ui_kit.gd` | The drawing kit under the HUD: plates, buttons, icons, text |
+| `shaders/` | How everything looks: road, ground, walls of windows, shops, leaves, sky, the riders' leathers, lamps. `colour.gdshaderinc` keeps the web's renderer in step with the others |
+| `scripts/catalog.gd` | The six bikes, how each rider sits, and the credits |
 | `scripts/score.gd` | Points, combos and the near miss / overtake / clean lap pop-ups |
 | `scripts/profile.gd` | Career points and best laps, saved on the device |
 | `scripts/ghost.gd` | Records solo laps and replays the best one as a see-through bike |
 | `tools/build_all.sh` | Exports all four builds into `../BikeRaceBuild` |
 | `tools/build_engines.sh` + `tools/engine_custom.py` | Compiles the slim Godot engines (only the features the game uses) and packs them as export templates |
-| `tools/make_props.py` | Models the world in Blender: street lamps, traffic lights, railings, guard rails, the start gantry, four traffic cars (saloon, hatchback, van, bus, about 4k triangles each), nine buildings (stone, brick and glass, three heights, with window and shopfront textures that glow at night), trees, pines, bushes and rocks. Run `blender -b --factory-startup -P tools/make_props.py -- assets/props` |
+| `tools/mesh_kit.gd` | Builds models from boxes, extrusions, turned shapes, tubes and leaf cards; the next four use it |
+| `tools/make_props.gd` | Lamps, traffic lights, railings, guard rails, the start gantry, grandstand, people, signs, trees, bushes, rocks |
+| `tools/make_buildings.gd` | Four styles of building in three sizes, each with a simpler version for the distance |
+| `tools/make_cars.gd` | The traffic: saloon, hatchback, van and bus |
+| `tools/make_rider.gd` | The riders' helmet, and each bike's shadow and lamps |
+| `tools/make_textures.gd` | Paints the world's textures (`tools/textures.gdshader`, lettering from `tools/fonts`) |
+| `tools/make_cards.gd` | Takes the garage's pictures of the bikes and draws the app icon with its Android layers |
 | `tools/make_engine_sounds.py` | Synthesizes the engines: one per bike (V4, inline four, triple, 125 single, 450 single, classic four), four rev layers each, plus a backfire pop |
 | `tools/make_music.py` | Synthesizes the pre-race music for the menus and lobby: a driving electronic loop at 112 bpm (34 s, seamless) |
-| `tools/make_icon.py` | Renders the app icon (rounded tile, plus Android adaptive layers) |
 | `tools/decimate.py` | Cuts bikes to 28k triangles, wheels to 2.5k and riders to 18k |
 | `tools/split_head.py` | Splits each rider's helmet off at the neck, so the head can turn |
-| `tools/slim_torso.py` | Slims each rider's upper body so the head shows from behind |
 | `tools/dedupe_textures.py` | Moves textures out of the GLBs into `assets/bikes/textures`, each one once, at most 512 px |
+| `tools/ready_bikes.py` | Takes loose rims, spokes and stands off the bike frames, straightens steering and lean, centres each bike |
+| `tools/pose_riders.py` | Sits a rider on each bike: hands closed round the grips, boots on the pegs, back bent to suit |
+| `tools/drop_helmet.py` | Takes the old helmet and unused pictures out of the rider files |
 
-The `tools/*.py` scripts run in Blender (`blender -b --factory-startup --python tools/<script>.py -- <folder>`),
-except `dedupe_textures.py`, which is plain Python.
+Run the `tools/*.gd` scripts as their first lines say, then `godot --headless --path . --import`. `decimate.py` and
+`split_head.py` made the first cut of the bike and rider files in Blender
+(`blender -b --factory-startup --python tools/<script>.py -- <folder>`); the other `.py` scripts are plain Python.
 
 ## Builds
 
@@ -215,15 +225,16 @@ lists the compilers it needs. Then run `tools/build_all.sh`, which uses the four
 
 | Build | Size | Notes |
 | --- | --- | --- |
-| Mac (Apple Silicon) | 26 MB dmg, 45 MB installed | Signed ad hoc |
-| Windows (x64) | 26 MB zip | One .exe with the game data inside |
-| Android (arm64) | 29 MB | Signed with `../BikeRaceKeys/bikerace.keystore`. Pass its path, user `bikerace` and password through `GODOT_ANDROID_KEYSTORE_RELEASE_PATH/USER/PASSWORD` |
-| Web | 37 MB folder | Solo; the apps also carry the browser engine to serve Wi-Fi guests (about +7 MB per download) |
+| Mac (Apple Silicon) | 32 MB dmg, 70 MB installed | Signed ad hoc |
+| Windows (x64) | 32 MB zip | One .exe with the game data inside |
+| Android (arm64) | 35 MB | Signed with `../BikeRaceKeys/bikerace.keystore`. Pass its path, user `bikerace` and password through `GODOT_ANDROID_KEYSTORE_RELEASE_PATH/USER/PASSWORD` |
+| Web | 38 MB folder (21 MB zipped) | Solo; the apps also carry the browser engine to serve Wi-Fi guests (about +7 MB per download) |
 
 ## Test switches
 
 Arguments after `--`: `--solo`, `--host`, `--find`, `--autojoin`, `--autostart=S`, `--laps=N`, `--track=N`, `--time=N` (0 day, 1 sunset, 2 night),
 `--autoride`, `--autokick`, `--touch` (phone buttons), `--bike=N`, `--startat=M` (metres into the lap), `--screen=S` (main, play, join, garage or profile),
+`--cam=F,U,R` (camera held at metres forward, up and right of the bike), `--nohud`,
 `--name=X`, `--shot=S` and `--shotname=F` (saves `shots/F.png` after S seconds, prints fps and standings, then
 quits).
 
@@ -267,4 +278,5 @@ godot --headless --path . res://tests/ghost_test.tscn
 ## Credits
 
 The bike and rider models are CC BY 4.0. Their authors, and how the models were changed, are listed in
-`CREDITS.md` and shown in the game under the bike picker. Everything else was made for this project.
+`CREDITS.md` and shown in the game under the bike picker. The fonts are under the SIL Open Font License, also listed
+there. Everything else was made for this project.

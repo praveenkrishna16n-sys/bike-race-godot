@@ -95,6 +95,7 @@ func _show(on: bool, model := 0) -> void:
 	if _bike.model != model:
 		_bike.set_model(model)
 		for g in _bike.find_children("*", "GeometryInstance3D", true, false):
-			(g as GeometryInstance3D).transparency = 0.6  # see-through
-			(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(g as GeometryInstance3D).material_override = Track._shader("ghost")
+			if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				(g as GeometryInstance3D).visible = false
 	_bike.visible = true

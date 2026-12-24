@@ -20,7 +20,7 @@ var laps := 3                 # chosen by the host in the lobby (--laps=N for te
 var track_id := 0             # index into Track.TRACKS, chosen by the host
 var tod := 0                  # time of day, index into Track.TIMES, chosen by the host
 const MAX_LAPS := 10
-const NUMBERS := [7, 12, 21, 33, 46, 58, 72, 93]
+const NUMBERS := [7, 12, 21, 33, 46, 58, 72, 91]
 enum Phase { LOBBY, COUNTDOWN, RACING, FINISHED }
 
 var home := true              # on the home page

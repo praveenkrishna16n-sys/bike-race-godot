@@ -1,40 +1,36 @@
-extends Control
-## Everything on screen, drawn directly: home page and room browser, lobby, bike picker, race panel and
-## leaderboard, start lights with the starting grid, results, minimap, speedometer and phone touch pads.
-
-const ACCENT := Color(1, 0.72, 0)
-const MUTED := Color(0.72, 0.72, 0.74)
-const PURPLE := Color(0.75, 0.35, 1)
+extends UiKit
+## Everything on screen: home, rooms to join, garage, profile, lobby, the race with its start lights, results, pause
+## menu and phone touch pads. What a button or a plate looks like is in ui_kit.gd.
 
 var bike: Bike
 var score: Score
 var track: Track
 var touch_throttle := 0.0
 var touch_steer := 0.0
-var screen := "main"  # which menu screen: main, play, join, garage, profile at home; "" or garage in a room
+var touch_kick := false  # the KICK pad was tapped this frame; main clears it
+var screen := "main"  # which menu screen: main, play, join, garage, profile at home; "", garage or pause in a room
+
 var _was_home := true
+var _page := ""        # what is on screen now; a new page fades in
+var _since := 0.0      # seconds it has been there
+var _edge := 24.0      # free space left and right: more beside a phone's camera hole
 var _quit_armed_until := 0.0  # QUIT RACE was tapped once; a second tap before this time quits
 var _paused_at := 0.0  # solo pause began at this real time; the race clock skips the paused stretch
-var touch_kick := false  # the KICK pad was tapped this frame; main clears it
-
-var s := 1.0  # UI scale for the current screen height
-var _font: Font
-var _hits: Array = []  # [Rect2, id]
 var _cards: Array[Texture2D] = []
-var _outline := PackedVector2Array()
-var _outline_of: Track  # the track the minimap outline was traced from
-var _bounds := Rect2()
+var _maps := {}        # track -> its outline from above
+var _points := 0       # the profile, read once per page
+var _bests := []
 var _lights_heard := 0
+var _lap_seen := 0
+var _lap_shown := 0.0  # real time the lap banner appeared
 var _beep := AudioStreamPlayer.new()
 var _go := AudioStreamPlayer.new()
 var _touches := {}  # finger index -> position
-var _touch_device := OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")  # phone apps and phone browsers
 
 
 func _ready() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	super()
 	process_mode = Node.PROCESS_MODE_ALWAYS  # the pause menu works while the solo race is frozen
-	_font = ThemeDB.fallback_font
 	for b in Catalog.BIKES:
 		_cards.append(load("res://assets/ui/T_Bike_%s.png" % b.id))
 	_beep.stream = load("res://assets/sounds/S_Beep.wav")
@@ -43,352 +39,669 @@ func _ready() -> void:
 	add_child(_go)
 
 
-func _process(_dt: float) -> void:
-	queue_redraw()
+func _process(dt: float) -> void:
+	_since += dt
+	super(dt)
 
 
-static func _clock(sec: float) -> String:
-	var m := int(sec / 60.0)
-	return "%d:%05.2f" % [m, sec - m * 60]
+static func _real() -> float:
+	return Time.get_ticks_msec() / 1000.0
 
 
-# ---------------------------------------------------------------- drawing kit
-func _panel(x: float, y: float, w: float, h: float, a := 0.55) -> void:
-	draw_rect(Rect2(x, y, w, h), Color(0.02, 0.025, 0.035, a))
-	draw_rect(Rect2(x, y, 4 * s, h), ACCENT)
+## Riders are on the road (or the start lights are on), as opposed to waiting in the lobby or reading results.
+func _racing() -> bool:
+	return not Net.home and (Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING)
 
 
-func _label(t: String, x: float, y: float, k := 1.0, c := Color.WHITE) -> void:
-	var fs := int(18 * k * s)
-	draw_string(_font, Vector2(x + 2 * s, y + fs + 2 * s), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.7))
-	draw_string(_font, Vector2(x, y + fs), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
-
-
-func _small_button(id: String, t: String, x: float, y: float) -> void:
-	var r := Rect2(x, y, 38 * s, 38 * s)
-	draw_rect(r, Color(1, 1, 1, 0.12))
-	draw_rect(Rect2(x, y + 35 * s, 38 * s, 3 * s), ACCENT)
-	_label(t, x + 12 * s, y + 6 * s, 0.9)
-	_hits.append([r.grow(6 * s), id])  # a little extra room for fingers
-
-
-func _button(id: String, t: String, x: float, y: float, w: float) -> void:
-	var h := 50 * s
-	draw_rect(Rect2(x, y, w, h), Color(0.02, 0.025, 0.035, 0.75))
-	draw_rect(Rect2(x, y + h - 4 * s, w, 4 * s), ACCENT)
-	_label(t, x + 18 * s, y + 13 * s, 0.9)
-	_hits.append([Rect2(x, y, w, h), id])
-
-
-# ---------------------------------------------------------------- screens
 func _draw() -> void:
-	s = size.y / 720.0
 	_hits.clear()
-	if s <= 0.05:  # before the first layout pass
+	if size.y < 10:  # before the first layout pass
 		return
 	_sync_pause()
-	if OS.has_feature("web") and _touch_device and size.y > size.x:  # a phone browser held upright: the game needs landscape
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.035))
-		var k := size.x / 720.0
-		var c := size * 0.5
-		draw_rect(Rect2(c.x - 70 * k, c.y - 180 * k, 140 * k, 240 * k), Color(1, 1, 1, 0.9), false, 8 * k)  # phone outline
-		draw_arc(c + Vector2(0, -60 * k), 170 * k, -PI * 0.15, PI * 0.35, 24, ACCENT, 10 * k)  # turn arrow
-		for line in [["Turn your phone sideways", 1.0, Color.WHITE], ["The race needs landscape", 0.7, MUTED]]:
-			var fs := int(34 * line[1] * k * 1.6)
-			var w := _font.get_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			draw_string(_font, Vector2(c.x - w * 0.5, c.y + (150 if line[1] == 1.0 else 215) * k), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, line[2])
+	if OS.has_feature("web") and _touch_device and size.y > size.x:
+		_draw_upright()
 		return
 	if Net.home != _was_home:  # entered or left a room
 		_was_home = Net.home
 		screen = "main" if Net.home else ""
-	if Net.home:
-		_draw_home()
-		return
-	if screen == "garage":
-		if Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING:
-			screen = ""  # the host started: straight to the race
-		else:
-			_draw_garage()
-			return
-	var vw := size.x
-	var vh := size.y
-	var order := Net.standings()
+	if screen == "garage" and _racing():  # the host started: straight to the race
+		screen = ""
 	var me := Net.me()
-	var t := Net.now()
-	var race_on := Net.phase != Net.Phase.LOBBY
-	if race_on:
-		_draw_speed(vw, vh)
+	var done: bool = not Net.home and not me.is_empty() and (me.finish >= 0 or Net.phase == Net.Phase.FINISHED)
+	var page := "%s %s %s" % [Net.home, screen, "results" if done else ("race" if _racing() else "lobby")]
+	if page != _page:
+		_page = page
+		_since = 0.0
+		_edge = 24.0 + _camera_hole()
+		_points = Profile.total_points()
+		_bests = range(Track.TRACKS.size()).map(Profile.best_lap)
+	fade = smoothstep(0.0, 0.28, _since)
+	slide = -30.0 * (1.0 - fade)
+	if Net.home:
+		match screen:
+			"play": _draw_play()
+			"join": _draw_join()
+			"garage": _draw_garage()
+			"profile": _draw_profile()
+			_: _draw_main()
+	elif screen == "garage":
+		_draw_garage()
+	elif done:
+		_draw_results()
+	elif _racing():
+		_draw_race(me)
+	elif not me.is_empty():
+		_draw_lobby()
+	if _touch_device and not Net.home and screen == "":  # there from the lobby on, so phone riders know their controls; dimmed until they work
+		var pads := _pads()
+		for i in 5:
+			_draw_pad(i, pads[i], Net.can_ride() and _touches.values().any(func(p): return pads[i].has_point(p)), Net.can_ride())
+	if screen == "pause":
+		_draw_pause()
+	if not Net.status.is_empty():
+		var w := plain.get_string_size(Net.status, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 44
+		var x := (size.x - w) / 2.0
+		_box(x, size.y - 62, w, 38, Color(INK, 0.86), 3, LEAN)
+		_text(Net.status, x + 22, size.y - 43, 17, ACCENT)
+	if _focus != "" and not _hits.any(func(h: Array) -> bool: return h[1] == _focus):  # a new screen: keys start at its first button
+		_focus = ""
+		_move_focus(Vector2.DOWN)
 
-	# ---- Top-left: race panel and live leaderboard, or the lobby's entry list
-	if race_on and not me.is_empty():
-		var elapsed: float = me.finish if me.finish >= 0 else maxf(0, t - Net.start_time)
-		_panel(20 * s, 20 * s, 330 * s, 110 * s)
-		_label("LAP", 40 * s, 30 * s, 0.75, MUTED)
-		_label("%d/%d" % [clampi(me.lap, 1, Net.laps), Net.laps], 40 * s, 52 * s, 1.6)
-		_label("POS", 150 * s, 30 * s, 0.75, MUTED)
-		_label("%d/%d" % [order.find(Net.my_id()) + 1, order.size()], 150 * s, 52 * s, 1.6, ACCENT)
-		_label("TIME", 250 * s, 30 * s, 0.75, MUTED)
-		_label(_clock(elapsed), 250 * s, 60 * s, 0.9)
-		var y := 140 * s
-		for i in order.size():
-			var r: Dictionary = Net.riders[order[i]]
-			var mine: bool = order[i] == Net.my_id()
-			_panel(20 * s, y, 330 * s, 26 * s, 0.8 if mine else 0.45)
-			draw_rect(Rect2(30 * s, y + 6 * s, 14 * s, 14 * s), Catalog.color(r.number))
-			_label("%d  #%d %s" % [i + 1, r.number, r.name], 54 * s, y + 3 * s, 0.65, ACCENT if mine else Color.WHITE)
-			if r.finish >= 0:
-				_label(_clock(r.finish), 270 * s, y + 3 * s, 0.65, MUTED)
-			y += 30 * s
+
+## How far a phone's camera hole or rounded corner reaches in from the sides.
+static func _camera_hole() -> float:
+	if not OS.has_feature("mobile"):
+		return 0.0
+	var safe := DisplayServer.get_display_safe_area()
+	var all := DisplayServer.window_get_size()
+	return maxf(safe.position.x, all.x - safe.end.x) * 720.0 / maxf(all.y, 1.0) if safe.size.x > 0 else 0.0
+
+
+## A phone browser held upright: the game needs landscape.
+func _draw_upright() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), INK)
+	var c := size / 2.0
+	var k := size.x / 720.0
+	draw_rect(Rect2(c.x - 70 * k, c.y - 190 * k, 140 * k, 240 * k), PAPER, false, 8 * k)
+	draw_arc(c + Vector2(0, -70 * k), 170 * k, -PI * 0.15, PI * 0.35, 24, ACCENT, 10 * k, true)
+	_text("TURN YOUR PHONE SIDEWAYS", c.x, c.y + 160 * k, 62 * k, PAPER, sport_lean, 1)
+	_text("The race needs landscape", c.x, c.y + 220 * k, 28 * k, MUTED, plain, 1)
+
+
+# ---------------------------------------------------------------- home
+## MAIN -> RACE (solo, host, find) -> RACES TO JOIN, plus GARAGE and PROFILE, over the grid in the world behind.
+## BACK (button, Esc, phone back gesture) goes up one screen.
+func _backdrop(reach := 0.62) -> void:
+	_shade(Rect2(0, 0, size.x * reach, size.y), Color(INK, 0.9), Color(INK, 0.0))
+	_shade(Rect2(0, size.y - 220, size.x, 220), Color(INK, 0.0), Color(INK, 0.75), true)
+
+
+func _header(title: String) -> void:
+	var x := _edge + 40
+	_button("Back", "BACK", x, 40, 128, 46, "back")
+	_text(title, x + 164, 64, 66, PAPER, sport_lean)
+	_chequer(x + 166, 98, 26, 7)
+
+
+func _draw_main() -> void:
+	_backdrop()
+	var x := _edge + 40
+	_box(x + 12, 58, 84, 34, ACCENT, 2, LEAN)
+	_text("LAN", x + 54, 75, 30, INK, sport_lean, 1)
+	_text("BIKE RACE", x, 150, 136, PAPER, sport_lean)
+	_chequer(x - 6, 208, 40, 9)
+	_text("A motorcycle race for friends on the same Wi-Fi", x, 252, 19, MUTED)
+	var y := 300.0
+	var items := [["Nav:play", "RACE", "flag", "Alone, on Wi-Fi or online"], ["Nav:garage", "GARAGE", "wheel", "Six bikes, each with its own strengths"],
+		["Nav:profile", "PROFILE", "rider", "Your name, points and best laps"]]
+	if not OS.has_feature("web"):  # a browser tab is closed by the browser
+		items.append(["Exit", "QUIT GAME", "power", ""])
+	for item: Array in items:
+		var h := 72.0 if item[3] != "" else 54.0
+		_button(item[0], item[1], x, y, 400, h, item[2], item[3], item == items[0])
+		y += h + 12
+	# Rider card: who you are and what you ride.
+	var w := 430.0
+	x = size.x - w - _edge - 40
+	y = size.y - 164
+	_card(x, y, w, 116)
+	_helmet(x + 62, y + 58, 34, Catalog.color(Net.NUMBERS[0]))
+	_text(Net.player_name, x + 118, y + 42, 38, PAPER, sport)
+	_text(Catalog.BIKES[Net.bike_model].name, x + 118, y + 78, 17, ACCENT)
+	_text(str(_points), x + w - 24, y + 42, 38, PAPER, sport, 2)
+	_text("points", x + w - 24, y + 78, 15, MUTED, plain, 2)
+
+
+func _draw_play() -> void:
+	_backdrop()
+	_header("RACE")
+	var x := _edge + 40
+	var y := 140.0
+	var rows := [["Solo", "PLAY SOLO", "play", "Ride alone: tracks, records and your ghost lap"]]
+	if not OS.has_feature("web"):
+		rows.append(["HostRoom", "HOST ON WI-FI", "wifi", "Start a race; friends on this Wi-Fi join it"])
+		rows.append(["FindRooms", "FIND ON WI-FI", "search", "Join a race hosted on this Wi-Fi"])
+	elif not Net.wifi_host.is_empty():  # loaded from a host's address: its race is right here
+		rows.append(["JoinWifi", "JOIN THE WI-FI RACE", "wifi", "The race this page came from"])
+	if Net.online_ready():
+		rows.append(["HostOnline", "HOST ONLINE", "globe", "Start a race anyone can join by its code"])
+		rows.append(["FindOnline", "FIND ONLINE", "search", "Join a race hosted online"])
+	for r: Array in rows:
+		_button(r[0], r[1], x, y, 480, 76, r[2], r[3], r == rows[0])
+		y += 88
+	if OS.has_feature("web") and Net.wifi_host.is_empty():  # browsers can't search the Wi-Fi themselves
+		_text("Wi-Fi race? Open the address shown in the host's lobby", x, y + 14, 16, MUTED)
+
+
+func _draw_join() -> void:
+	_backdrop(1.0)
+	_header("RACES TO JOIN")
+	var searching: bool = Net.searching or Net.searching_online
+	var x := _edge + 40
+	var w := size.x - 2 * x
+	_button("Search", "SEARCHING..." if searching else "SEARCH AGAIN", x + w - 250, 40, 250, 46, "search")
+	var y := 140.0
+	var list := Net.all_rooms()
+	if list.is_empty():
+		_card(x, y, w, 220)
+		var c := Vector2(x + w / 2.0, y + 86)
+		if searching:
+			var a := _real() * 5.0
+			draw_arc(c, 26, a, a + TAU * 0.7, 32, Color(ACCENT, fade), 5, true)
+		else:
+			_icon("flag", c.x, c.y, 24, MUTED)
+		_text("Looking for races..." if searching else "No races found", c.x, y + 148, 32, PAPER, sport, 1)
+		_text("Friends on the same Wi-Fi show up here" if searching else "Ask a friend to host one, then search again", c.x, y + 182, 16, MUTED, plain, 1)
+	for i in mini(list.size(), 7):
+		var room: Dictionary = list[i]
+		_box(x, y, w, 66, Color(INK, 0.84), 3)
+		_box(x, y, 5, 66, ACCENT)
+		_icon("globe" if room.online else "wifi", x + 42, y + 33, 14, PAPER)
+		_text(str(room.name).left(28), x + 78, y + 23, 28, PAPER, sport)
+		_text(("Online, room %s" % room.code) if room.online else ("Wi-Fi, %s" % room.ip), x + 78, y + 48, 15, MUTED)
+		_text("%d/%d" % [room.players, room.max], x + w - 208, y + 23, 28, PAPER, sport, 1)
+		_text("riders", x + w - 208, y + 48, 15, MUTED, plain, 1)
+		if room.players < room.max:
+			_button("Room%d" % i, "JOIN", x + w - 146, y + 9, 128, 48, "", "", i == 0)
+		else:
+			_text("FULL", x + w - 82, y + 33, 26, MUTED, sport, 1)
+		y += 74
+
+
+func _draw_garage() -> void:
+	_backdrop(0.5)
+	_header("GARAGE")
+	var x := _edge + 40
+	var y := 138.0
+	var b: Dictionary = Catalog.BIKES[Net.bike_model]
+	_card(x, y, 430, 268)
+	_text(b.name.to_upper(), x + 24, y + 48, 52, PAPER, sport_lean)
+	_text(b.motor, x + 26, y + 88, 18, ACCENT)
+	y += 128
+	# Meters from the slowest to the best of the six, so the differences are easy to see.
+	for row: Array in [["Top speed", b.top, 88.0, 118.0, "%d km/h" % b.top], ["Pull", b.torque, 0.75, 1.15, "%d%%" % roundi(b.torque * 100)],
+			["Handling", b.handling, 0.75, 1.22, "%d%%" % roundi(b.handling * 100)]]:
+		_text(row[0], x + 26, y, 16, MUTED)
+		var lit := clampf((row[1] - row[2]) / (row[3] - row[2]), 0.08, 1.0) * 14.0 * smoothstep(0.0, 0.6, _since)
+		for i in 14:
+			_box(x + 122 + i * 14, y - 8, 10, 16, ACCENT if i < lit else Color(1, 1, 1, 0.12), 0, LEAN)
+		_figures(row[4], x + 406, y, 24, PAPER, sport, 2)
+		y += 44
+	# The six bikes along the bottom.
+	var n := Catalog.BIKES.size()
+	var w := minf((size.x - 2 * x - (n - 1) * 12) / n, 210.0)
+	y = size.y - 188
+	for i in n:
+		var id := "Bike%d" % i
+		var k := _heat(id)
+		var mine := Net.bike_model == i
+		_hits.append([Rect2(x, y, w, 134), id])
+		_box(x, y - 6 * k, w, 134, Color(INK, 0.9).lerp(Color(0.13, 0.15, 0.2), k), 4, 0.0, ACCENT if mine else Color(1, 1, 1, 0.1 + 0.5 * k), 3 if mine else 1)
+		if mine:
+			_glow(x + w / 2.0, y + 52, w * 0.52, Color(ACCENT, 0.3))
+		draw_texture_rect(_cards[i], Rect2(x + slide + w / 2.0 - 84, y + 4 - 6 * k, 168, 94.5), false, Color(1, 1, 1, fade))
+		_text(Catalog.BIKES[i].name, x + w / 2.0, y + 114 - 6 * k, 24, ACCENT if mine else PAPER, sport, 1)
+		if _focus == id:
+			_box(x - 5, y - 5, w + 10, 144, Color.TRANSPARENT, 6, 0.0, PAPER)
+		x += w + 12
+	_text("Bike model: %s. %s" % [b.credit, Catalog.RIDER_CREDIT], _edge + 40, size.y - 30, 13, MUTED)
+
+
+func _draw_profile() -> void:
+	_backdrop(0.9)
+	_header("PROFILE")
+	var x := _edge + 40
+	var w := 430.0
+	_card(x, 138, w, 170)
+	_text("Rider name  (%s to change it)" % ("tap" if _touch_device else "type"), x + 24, 172, 16, MUTED)
+	var k := _heat("Name")
+	_hits.append([Rect2(x + 24, 196, w - 48, 72), "Name"])  # phones: opens the on-screen keyboard
+	_box(x + 24, 196, w - 48, 72, Color(1, 1, 1, 0.07 + 0.06 * k), 3, 0.0, Color(ACCENT, 0.6 + 0.4 * k), 2)
+	_text(Net.player_name + ("|" if fmod(_real(), 1.0) < 0.5 else ""), x + 44, 233, 44, PAPER, sport)
+	_card(x, 324, w, 128)
+	_text("Career points", x + 24, 358, 16, MUTED)
+	_figures(str(_points), x + 24, 408, 68, ACCENT, sport_lean)
+	x += w + 24
+	w = 460.0
+	for t in Track.TRACKS.size():
+		var y := 138.0 + t * 106
+		_card(x, y, w, 94)
+		_map(t, Rect2(x + 18, y + 14, 104, 68), 2.5)
+		_text(Track.TRACKS[t].name.to_upper(), x + 144, y + 34, 30, PAPER, sport)
+		_text("best lap", x + 144, y + 66, 15, MUTED)
+		if _bests[t] > 0:
+			_figures(_clock(_bests[t]), x + w - 24, y + 48, 40, PURPLE, sport, 2)
+		else:
+			_text("no lap yet", x + w - 24, y + 48, 17, MUTED, plain, 2)
+
+
+# ---------------------------------------------------------------- in a room, between races
+func _draw_lobby() -> void:
+	_shade(Rect2(0, 0, size.x * 0.5, size.y), Color(INK, 0.55), Color(INK, 0.0))
+	var x := _edge
+	var w := 470.0
+	var ids := Net.riders.keys()
+	ids.sort_custom(func(a, b): return Net.riders[a].number < Net.riders[b].number)
+	var rows := ceili(ids.size() / 2.0)
+	var link := WebHost.address() if Net.web_host._server.is_listening() else ""
+	_card(x, 20, w, 304 + 34 * rows + (42 if link else 0))
+	_text("RACE LOBBY", x + 24, 62, 46, PAPER, sport_lean)
+	_text(Net.room_name.left(24), x + w - 24, 54, 16, ACCENT, plain, 2)
+	_text("%d of %d riders" % [ids.size(), Net.MAX_RIDERS], x + w - 24, 76, 15, MUTED, plain, 2)
+	# The host (or solo rider) chooses, everyone else sees the choice.
+	var pick: bool = Net.is_host() or Net.solo
+	_box(x + 24, 102, 158, 118, Color(1, 1, 1, 0.05), 3)
+	_map(Net.track_id, Rect2(x + 36, 112, 134, 98), 3.5)
+	_stepper("TrackPrev", "TrackNext", Track.TRACKS[Net.track_id].name.to_upper(), x + 206, 106, w - 232, pick)
+	_text("Lap", x + 206, 172, 15, MUTED)
+	_figures("%.2f km" % (track.length / 1000.0), x + 206, 200, 28)
+	_text("Your best", x + 312, 172, 15, MUTED)
+	if _bests[Net.track_id] > 0:
+		_figures(_clock(_bests[Net.track_id]), x + 312, 200, 28, PURPLE)
 	else:
-		var entries := Net.riders.keys()
-		entries.sort_custom(func(a, b): return Net.riders[a].number < Net.riders[b].number)
-		var web_link := WebHost.address() if Net.web_host._server.is_listening() else ""
-		_panel(20 * s, 20 * s, 520 * s, (190 + 30 * entries.size() + (34 if web_link else 0)) * s)
-		_label("RACE LOBBY", 40 * s, 28 * s, 1.1, ACCENT)
-		_label("%s  -  %d/%d riders" % [Net.room_name.left(22), entries.size(), Net.MAX_RIDERS], 40 * s, 62 * s, 0.65, MUTED)
-		# Track and laps: the host (or solo rider) chooses, everyone else sees the choice.
-		var pick: bool = Net.is_host() or Net.solo
-		var ty := 92 * s
-		_label("TRACK", 40 * s, ty + 10 * s, 0.6, MUTED)
-		if pick:
-			_small_button("TrackPrev", "<", 100 * s, ty)
-			_small_button("TrackNext", ">", 312 * s, ty)
-		_label(Track.TRACKS[Net.track_id].name, 146 * s, ty + 8 * s, 0.75)
-		_label("LAPS", 368 * s, ty + 10 * s, 0.6, MUTED)
-		if pick:
-			_small_button("LapsDown", "-", 420 * s, ty)
-			_small_button("LapsUp", "+", 494 * s, ty)
-		_label(str(Net.laps), 466 * s, ty + 6 * s, 0.9, ACCENT)
-		ty += 44 * s
-		_label("TIME", 40 * s, ty + 10 * s, 0.6, MUTED)
-		if pick:
-			_small_button("TimePrev", "<", 100 * s, ty)
-			_small_button("TimeNext", ">", 312 * s, ty)
-		_label(Track.TIMES[Net.tod].name, 146 * s, ty + 8 * s, 0.75)
-		for i in entries.size():
-			var r: Dictionary = Net.riders[entries[i]]
-			var y := (190 + 30 * i) * s
-			var mine: bool = entries[i] == Net.my_id()
-			draw_rect(Rect2(40 * s, y + 5 * s, 14 * s, 14 * s), Catalog.color(r.number))
-			_label("#%d  %s%s" % [r.number, r.name, "  (you)" if mine else ""], 64 * s, y, 0.7, ACCENT if mine else Color.WHITE)
-			_label(Catalog.BIKES[r.get("model", 0)].name, 300 * s, y + 2 * s, 0.6, MUTED)
-		if web_link:  # friends without the app join from any browser on this Wi-Fi
-			_label("In a browser: " + web_link, 40 * s, (190 + 30 * entries.size() + 4) * s, 0.7, ACCENT)
+		_text("none yet", x + 312, 200, 17)
+	_text("Laps", x + 24, 256, 16, MUTED)
+	_stepper("LapsDown", "LapsUp", str(Net.laps), x + 76, 235, 136, pick, ["minus", "plus"])
+	_text("Time", x + 232, 256, 16, MUTED)
+	_stepper("TimePrev", "TimeNext", Track.TIMES[Net.tod].name.to_upper(), x + 286, 235, 158, pick)
+	for i in ids.size():
+		var r: Dictionary = Net.riders[ids[i]]
+		var mine: bool = ids[i] == Net.my_id()
+		var rx := x + 24 + (i % 2) * (w - 40) / 2.0
+		var y := 316.0 + int(i / 2.0) * 34
+		_helmet(rx + 11, y, 11, Catalog.color(r.number))
+		_text(str(r.number), rx + 32, y, 22, ACCENT if mine else PAPER, sport)
+		_text(r.name, rx + 58, y, 16, ACCENT if mine else PAPER)
+	if link:  # friends without the app join from any browser on this Wi-Fi
+		var y := 316.0 + rows * 34 + 8
+		_icon("globe", x + 35, y, 10, MUTED)
+		_text("Friends can join in a browser: " + link, x + 56, y, 15, MUTED)
+	_room_buttons("START RACE")
+	if not _touch_device:
+		x = _edge
+		var y := size.y - 42
+		for hint: Array in [[["W", "S"], "throttle, brake"], [["A", "D"], "steer"], [["SPACE"], "kick"], [["ESC"], "pause"]]:
+			for key: String in hint[0]:
+				x = _key(key, x, y)
+			x += _text(hint[1], x + 4, y, 16, PAPER, plain, 0, 6) + 30
 
-	# ---- Centre: start lights with the starting grid, then results
-	var cx := vw * 0.5
-	var cy := vh * 0.25
-	var to_go := Net.start_time - t
-	if Net.phase == Net.Phase.COUNTDOWN and to_go > 0:
+
+## Top right between races: start, change bike, leave.
+func _room_buttons(start: String) -> void:
+	var w := 290.0
+	var x := size.x - w - _edge
+	if Net.is_host():
+		_button("Start", start, x, 20, w, 72, "flag", "", true)
+	else:
+		_box(x, 20, w, 72, Color(INK, 0.84), 3, LEAN)
+		draw_arc(Vector2(x + 44, 56), 13, _real() * 4.0, _real() * 4.0 + TAU * 0.7, 24, Color(ACCENT, fade), 3, true)
+		_text("Waiting for the host", x + 74, 56, 18)
+	_button("Nav:garage", "CHANGE BIKE", x, 102, w, 54, "wheel")
+	_button("Leave", "MAIN MENU" if Net.solo else ("CLOSE ROOM" if Net.is_host() else "LEAVE ROOM"), x, 166, w, 54, "door")
+
+
+## Winner's time, everyone else's gap to it, and best laps (the fastest of all in purple).
+func _draw_results() -> void:
+	_shade(Rect2(0, 0, size.x * 0.7, size.y), Color(INK, 0.8), Color(INK, 0.0))
+	var order := Net.standings()
+	var place := order.find(Net.my_id()) + 1
+	var x := _edge
+	var w := 620.0
+	var title := "FINISHED" if order.size() == 1 else ("YOU WIN!" if place == 1 else "%d%s PLACE" % [place, ["ST", "ND", "RD"][place - 1] if place < 4 else "TH"])
+	_text(title, x + 4, 66, 84, ACCENT if place == 1 else PAPER, sport_lean)
+	_text(Track.TRACKS[Net.track_id].name + ("  •  %d laps" % Net.laps if Net.laps > 1 else "  •  1 lap"), x + 6, 122, 17, MUTED)
+	var y := 146.0
+	_card(x, y, w, 54 + 44 * order.size())
+	_text("time", x + w - 176, y + 28, 15, MUTED, plain, 2)
+	_text("best lap", x + w - 24, y + 28, 15, MUTED, plain, 2)
+	var fastest := INF
+	for id in order:
+		if Net.riders[id].best > 0:
+			fastest = minf(fastest, Net.riders[id].best)
+	var winner: float = Net.riders[order[0]].finish
+	y += 70
+	for i in order.size():
+		var r: Dictionary = Net.riders[order[i]]
+		var mine: bool = order[i] == Net.my_id()
+		var medal: Color = [Color(1, 0.78, 0.1), Color(0.8, 0.82, 0.86), Color(0.8, 0.5, 0.25)][i] if i < 3 else Color(1, 1, 1, 0.12)
+		if mine:
+			_box(x + 12, y - 20, w - 24, 40, Color(ACCENT, 0.16), 3)
+		_box(x + 24, y - 15, 34, 30, medal, 2, LEAN)
+		_text(str(i + 1), x + 41, y, 26, INK if i < 3 else PAPER, sport, 1)
+		_helmet(x + 86, y, 12, Catalog.color(r.number))
+		_text(str(r.number), x + 112, y, 24, MUTED, sport)
+		_text(r.name, x + 144, y, 20, ACCENT if mine else PAPER)
+		if r.finish < 0:
+			_text("racing", x + w - 176, y, 17, MUTED, plain, 2)
+		else:
+			_figures(_clock(r.finish) if i == 0 else "+%.2f" % (r.finish - winner), x + w - 176, y, 26, PAPER, sport, 2)
+		if r.best > 0:
+			_figures(_clock(r.best), x + w - 24, y, 26, PURPLE if r.best == fastest else MUTED, sport, 2)
+		y += 44
+	y += 2
+	_card(x, y, w, 74)
+	_text("Your points", x + 24, y + 38, 17, MUTED)
+	_figures(str(score.points), x + 128, y + 38, 44, ACCENT, sport_lean)
+	if _bests[Net.track_id] > 0:
+		_text("Your record here", x + w - 126, y + 38, 17, MUTED, plain, 2)
+		_figures(_clock(_bests[Net.track_id]), x + w - 24, y + 38, 28, PURPLE, sport, 2)
+	for p in score.popups:  # NEW BEST LAP and friends still show on the results
+		if p.big:
+			_banner(p.text, PURPLE, _real() - p.t, size.y * 0.72)
+	_room_buttons("RACE AGAIN")
+
+
+# ---------------------------------------------------------------- the race
+func _draw_race(me: Dictionary) -> void:
+	_draw_speed()
+	var order := Net.standings()
+	var to_go: float = Net.start_time - Net.now()
+	var x := _edge
+	var dark := Color(INK, 0.78)
+	if me.is_empty():
+		return
+	# Place, lap and time.
+	_box(x, 20, 112, 72, ACCENT, 3, LEAN)
+	var w := _text(str(me.grid if to_go > 0 else order.find(Net.my_id()) + 1), x + 22, 57, 70, INK, sport_lean)
+	_text("/%d" % order.size(), x + 24 + w, 67, 34, Color(INK, 0.7), sport_lean)
+	_box(x + 116, 20, 92, 72, dark, 3, LEAN)
+	_text("LAP", x + 138, 40, 18, MUTED, sport)
+	w = _text(str(clampi(me.lap, 1, Net.laps)), x + 132, 68, 40, PAPER, sport)
+	_text("/%d" % Net.laps, x + 134 + w, 71, 26, MUTED, sport)
+	_box(x + 212, 20, 164, 72, dark, 3, LEAN)
+	_text("TIME", x + 234, 40, 18, MUTED, sport)
+	_figures(_clock(maxf(0.0, -to_go)), x + 229, 68, 38)
+	if me.best > 0:
+		_box(x + 212, 96, 164, 28, dark, 2, LEAN)
+		_text("BEST", x + 230, 110, 17, PURPLE, sport)
+		_figures(_clock(me.best), x + 360, 110, 21, PAPER, sport, 2)
+	if to_go > 0:
+		order = Net.riders.keys()
+		order.sort_custom(func(a, b): return Net.riders[a].grid < Net.riders[b].grid)
+	if order.size() > 1:
+		_draw_order(order, x, 98.0 if me.best <= 0 else 130.0, me)
+	_draw_lights(to_go)
+	if to_go < -1.3:  # once the lights are gone
+		_draw_score()
+		_draw_laps(me)
+	_box(size.x - _edge - 56, 20, 52, 52, Color(INK, 0.6), 3, LEAN)
+	_small("Pause", "pause", size.x - _edge - 56, 20, 52)
+	var side := 176.0
+	_draw_minimap(order, Rect2(size.x - _edge - side, 88, side, side))
+	if _touch_device:  # above the brake, clear of thumbs and bike
+		_draw_dial(_pads()[2].get_center() - Vector2(0, _pads()[2].size.y + 36), 58)
+	else:
+		_draw_dial(Vector2(size.x - _edge - 118, size.y - 124), 96)
+
+
+## The running order (or the starting grid): everyone's gap to you in metres.
+func _draw_order(order: Array, x: float, y: float, me: Dictionary) -> void:
+	for i in order.size():
+		var r: Dictionary = Net.riders[order[i]]
+		var mine: bool = order[i] == Net.my_id()
+		_box(x, y, 292, 29, Color(INK, 0.9 if mine else 0.62), 2, LEAN)
+		_box(x, y, 6, 29, Catalog.color(r.number), 0, LEAN)
+		_text(str(i + 1), x + 26, y + 15, 21, ACCENT if mine else PAPER, sport, 1)
+		_text(str(r.number), x + 56, y + 15, 19, MUTED, sport, 1)
+		_text(r.name, x + 76, y + 15, 16, ACCENT if mine else PAPER)
+		if r.finish >= 0:
+			_figures(_clock(r.finish), x + 278, y + 15, 19, MUTED, sport, 2)
+		elif not mine and Net.phase == Net.Phase.RACING:
+			_figures("%+d" % roundi(r.progress - me.progress), x + 262, y + 15, 19, MUTED, sport, 2)
+			_text("m", x + 278, y + 15, 14, MUTED, plain, 2)
+		y += 32
+
+
+## Three red lamps, then green and GO.
+func _draw_lights(to_go: float) -> void:
+	if to_go > 0:
 		var lit := int(to_go <= 3.0) + int(to_go <= 2.0) + int(to_go <= 1.0)
 		if lit > _lights_heard:
 			_beep.play()
 		_lights_heard = lit
-		_panel(cx - 130 * s, cy - 50 * s, 260 * s, 100 * s, 0.75)
-		for i in 3:
-			draw_circle(Vector2(cx + (i - 1) * 80 * s, cy), 30 * s, Color(1, 0.08, 0.02) if to_go <= 3.0 - i else Color(0.15, 0.03, 0.03))
-		var grid := Net.riders.keys()
-		grid.sort_custom(func(a, b): return Net.riders[a].grid < Net.riders[b].grid)
-		var gy := cy + 64 * s
-		_panel(cx - 170 * s, gy, 340 * s, (44 + 28 * grid.size()) * s, 0.75)
-		_label("STARTING GRID", cx - 150 * s, gy + 8 * s, 0.8, ACCENT)
-		for i in grid.size():
-			var r: Dictionary = Net.riders[grid[i]]
-			_label("P%d   #%d  %s" % [r.grid, r.number, r.name], cx - 150 * s, gy + (38 + 28 * i) * s, 0.7, ACCENT if grid[i] == Net.my_id() else Color.WHITE)
-	elif Net.phase == Net.Phase.RACING and -to_go < 1.2:
-		if _lights_heard < 4:
-			_go.play()
+	elif _lights_heard < 4:
 		_lights_heard = 4
-		_panel(cx - 130 * s, cy - 50 * s, 260 * s, 100 * s, 0.75)
-		for i in 3:
-			draw_circle(Vector2(cx + (i - 1) * 80 * s, cy), 30 * s, Color(0.1, 1, 0.2))
-		_label("GO!", cx - 60 * s, cy + 60 * s, 3.0, Color(0.2, 1, 0.3))
-	if Net.phase != Net.Phase.COUNTDOWN and Net.phase != Net.Phase.RACING:
-		_lights_heard = 0
-	if Net.phase == Net.Phase.FINISHED or (not me.is_empty() and me.finish >= 0):
-		_draw_results(order, cx, vh)
-	elif Net.phase == Net.Phase.RACING and score:  # not during the start lights
-		_draw_score(cx, vh)
-
-	# ---- Top-right: buttons, then minimap
-	var bw := 280 * s
-	var bx := vw - bw - 20 * s
-	var by := 20 * s
-	var between := Net.phase == Net.Phase.LOBBY or Net.phase == Net.Phase.FINISHED
-	if Net.is_host() and between:
-		_button("Start", "RESTART RACE" if race_on else "START RACE", bx, by, bw)
-		by += 58 * s
-	elif between:
-		_panel(bx, by, bw, 40 * s)
-		_label("Waiting for the host to start", bx + 16 * s, by + 10 * s, 0.65)
-		by += 48 * s
-	if Net.phase != Net.Phase.COUNTDOWN and Net.phase != Net.Phase.RACING:
-		_button("Nav:garage", "GARAGE  -  CHANGE BIKE", bx, by, bw)
-		by += 58 * s
-		_button("Leave", "MENU  -  RACE FRIENDS" if Net.solo else ("CLOSE ROOM" if Net.is_host() else "LEAVE ROOM"), bx, by, bw)
-		by += 58 * s
-	else:  # mid-race: a small pause button; restart and quit live in the pause menu
-		_button("Pause", "II   PAUSE", bx + bw - 150 * s, by, 150 * s)
-		by += 58 * s
-	if not Net.status.is_empty():
-		_label(Net.status, bx, by, 0.75, MUTED)
-		by += 30 * s
-	_draw_minimap(order, bx + bw - 200 * s, by + 6 * s, 200 * s)
-
-	# ---- Bottom: speedometer, hints, bike picker (only while stopped between races), touch pads
-	var kmh := absf(bike.speed) * 3.6
-	_draw_speedometer(kmh, Vector2(cx, vh - 110 * s) if _touch_device else Vector2(vw - 130 * s, vh - 120 * s), 90 * s)
-	if Net.phase == Net.Phase.LOBBY:
-		var tip := ("Press START RACE when you're ready" if Net.solo else "Press START RACE when everyone is in") if Net.is_host() else "Waiting for the host to start"
-		if not _touch_device:
-			tip += "      W / S  throttle & brake    A / D  steer    SPACE  kick"
-		_label(tip, 24 * s, vh * 0.55 if _touch_device else vh - 50 * s, 0.8, MUTED)  # phones: clear of the buttons
-	if _touch_device:  # always there once you're in a room, so phone riders know their controls; dimmed until they work
-		var pads := _pads()
-		var ready := Net.can_ride()
-		for i in 5:
-			var down := ready and _touches.values().any(func(p): return pads[i].has_point(p))
-			_draw_pad(i, pads[i].get_center(), pads[i].size.x * 0.5, down, ready)
-	if screen == "pause":
-		_draw_pause()
+		_go.play()
+	if to_go < -1.3:
+		return
+	var a := 1.0 - smoothstep(0.7, 1.3, -to_go)
+	var x := size.x / 2.0
+	var y := 118.0 - 60.0 * (1.0 - a)
+	_box(x - 152, y - 52, 304, 104, Color(INK, 0.92 * a), 14, 0.0, Color(1, 1, 1, 0.16 * a), 2)
+	for i in 3:
+		var at := Vector2(x + (i - 1) * 96, y)
+		var on := to_go <= 3.0 - i
+		var c := GREEN if to_go <= 0 else RED
+		draw_circle(at, 39, Color(0, 0, 0, a), true, -1, true)
+		draw_circle(at, 34, Color(c if on else Color(0.14, 0.05, 0.05), a), true, -1, true)
+		if on:
+			_glow(at.x, at.y, 96, Color(c, 0.75 * a))
+			_glow(at.x - 8, at.y - 10, 20, Color(1, 1, 1, 0.7 * a))
+	if to_go <= 0:
+		var grow := 1.0 + 0.7 * exp(to_go * 9.0)  # slams in, then holds
+		_text("GO!", x, size.y * 0.42, 190, Color(GREEN, a), sport_lean, 1, 14, grow)
 
 
-# ---------------------------------------------------------------- menu screens
-## Home: MAIN -> RACE (solo, host, find) -> RACES TO JOIN, plus GARAGE and PROFILE. In a room, GARAGE opens from the
-## lobby. BACK (button, Esc, phone back gesture) goes up one screen.
-func _draw_home() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3 if screen == "garage" else 0.55))  # the world idles behind
-	match screen:
-		"play": _draw_play()
-		"join": _draw_join()
-		"garage": _draw_garage()
-		"profile": _draw_profile()
-		_: _draw_main()
-	if not Net.status.is_empty():
-		_label(Net.status, 80 * s, size.y - 50 * s, 0.7, MUTED)
+## A line across the middle that slides in, stays a moment and leaves: a new lap, a record.
+func _banner(t: String, c: Color, age: float, y: float) -> void:
+	var a := smoothstep(0.0, 0.18, age) * (1.0 - smoothstep(1.3, 1.6, age))
+	if a <= 0:
+		return
+	var w := sport_lean.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x + 110
+	var x := size.x / 2.0 - 260.0 * pow(1.0 - smoothstep(0.0, 0.3, age), 2.0)
+	_box(x - w / 2.0, y - 38, w, 76, Color(INK, 0.86 * a), 3, LEAN)
+	_box(x - w / 2.0, y - 38, 8, 76, Color(c, a), 0, LEAN)
+	_text(t, x, y, 58, Color(c, a), sport_lean, 1)
 
 
-func _header(title: String) -> void:
-	_button("Back", "<  BACK", 40 * s, 30 * s, 150 * s)
-	_label(title, 220 * s, 34 * s, 1.6, ACCENT)
+func _draw_laps(me: Dictionary) -> void:
+	if me.lap != _lap_seen:
+		_lap_seen = me.lap
+		_lap_shown = _real() if me.lap > 1 else -9.0
+	if Net.laps > 1:
+		_banner("FINAL LAP" if me.lap == Net.laps else "LAP %d" % me.lap, ACCENT, _real() - _lap_shown, size.y * 0.27)
 
 
-func _draw_main() -> void:
-	var x := 80 * s
-	var w := 360 * s
-	var y := 80 * s
-	_label("LAN BIKE RACE", x, y, 2.4, ACCENT)
-	y += 70 * s
-	_label("A motorcycle race for friends on the same Wi-Fi", x, y, 0.9, MUTED)
-	y += 70 * s
-	for item in [["Nav:play", "RACE"], ["Nav:garage", "GARAGE"], ["Nav:profile", "PROFILE"]]:
-		_button(item[0], item[1], x, y, w)
-		y += 62 * s
-	if not OS.has_feature("web"):  # a browser tab is closed by the browser
-		_button("Exit", "QUIT GAME", x, y, w)
-	# Rider card on the right: who you are and what you ride.
-	var cx := size.x - 420 * s
-	var cy := 220 * s
-	_panel(cx, cy, 340 * s, 150 * s, 0.7)
-	_label(Net.player_name, cx + 24 * s, cy + 16 * s, 1.3)
-	_label(Catalog.BIKES[Net.bike_model].name, cx + 24 * s, cy + 62 * s, 0.85, ACCENT)
-	_label("Career points  %d" % Profile.total_points(), cx + 24 * s, cy + 100 * s, 0.75, MUTED)
+## Air rushing past the edges of the screen near the top speed.
+func _draw_speed() -> void:
+	var k := smoothstep(0.7, 1.0, absf(bike.speed) / Bike.TOP_SPEED)
+	if k <= 0:
+		return
+	var c := Vector2(size.x * 0.5, size.y * 0.42)
+	for i in 34:
+		var turn := i * 2.399963  # evenly scattered
+		var run := fposmod(_real() * (1.1 + fposmod(i * 0.37, 0.5)) + i * 0.618, 1.0)
+		var way := Vector2(cos(turn), sin(turn) * 0.72)
+		var from := size.x * lerpf(0.36, 0.66, run)
+		draw_line(c + way * from, c + way * (from + 50.0 + 90.0 * run), Color(1, 1, 1, 0.13 * k * sin(run * PI)), 1.5, true)
 
 
-func _draw_play() -> void:
-	_header("RACE")
-	var x := 80 * s
-	var w := 400 * s
-	var y := 130 * s
-	var rows := [["Solo", "PLAY SOLO", "Ride alone: tracks, records and your ghost lap"]]
-	if not OS.has_feature("web"):
-		rows.append(["HostRoom", "HOST ON WI-FI", "Start a race; friends on this Wi-Fi join it"])
-		rows.append(["FindRooms", "FIND ON WI-FI", "Join a race hosted on this Wi-Fi"])
-	elif not Net.wifi_host.is_empty():  # loaded from a host's address: its race is right here
-		rows.append(["JoinWifi", "JOIN THE WI-FI RACE", "The race this page came from"])
-	if Net.online_ready():
-		rows.append(["HostOnline", "HOST ONLINE", "Start a race anyone can join by its code"])
-		rows.append(["FindOnline", "FIND ONLINE", "Join a race hosted online"])
-	for r in rows:
-		_button(r[0], r[1], x, y, w)
-		_label(r[2], x + w + 24 * s, y + 15 * s, 0.7, MUTED)
-		y += 66 * s
-	if OS.has_feature("web") and Net.wifi_host.is_empty():  # browsers can't search the Wi-Fi themselves
-		_label("Wi-Fi race? Open the address shown in the host's lobby", x, y + 8 * s, 0.7, MUTED)
+## Points and combo at the top, event pop-ups rising beside the rider, and the slipstream tag.
+func _draw_score() -> void:
+	var x := size.x / 2.0
+	var w := _figures(str(score.points), x, 46, 56, PAPER, sport_lean, 1, 8)
+	_text("points", x, 82, 16, PAPER, plain, 1, 6)
+	if score.combo > 1:
+		_box(x + w / 2.0 + 20, 26, 58, 38, ACCENT, 3, LEAN)
+		_text("x%d" % score.combo, x + w / 2.0 + 49, 45, 32, INK, sport_lean, 1)
+	if bike.draft > 0.5:
+		_box(x - 86, size.y * 0.63 - 17, 172, 34, Color(INK, 0.75), 3, LEAN)
+		_text("SLIPSTREAM", x, size.y * 0.63, 26, Color(0.45, 0.88, 1), sport_lean, 1)
+	var y := size.y * 0.47
+	for i in range(score.popups.size() - 1, maxi(score.popups.size() - 4, -1), -1):  # beside the rider, the newest lowest
+		var p: Dictionary = score.popups[i]
+		var age: float = _real() - p.t
+		if p.big:
+			_banner(p.text, PURPLE, age, size.y * 0.27)
+			continue
+		var pop := 1.0 + 0.4 * exp(-age * 14.0)
+		_text(p.text, x + 110, y - age * 34, 32, Color(ACCENT, clampf(1.6 - age, 0, 1)), sport_lean, 0, 7, pop)
+		y -= 40
 
 
-func _draw_join() -> void:
-	_header("RACES TO JOIN")
-	var searching: bool = Net.searching or Net.searching_online
-	_button("Search", "SEARCHING..." if searching else "SEARCH AGAIN", size.x - 340 * s, 30 * s, 280 * s)
-	var x := 80 * s
-	var w := size.x - 160 * s
-	var y := 130 * s
-	var list := Net.all_rooms()
-	if list.is_empty():
-		_label("Looking for races..." if searching else "No races found. Ask a friend to host, then search again.", x, y, 0.85, MUTED)
-	for i in mini(list.size(), 8):
-		var room: Dictionary = list[i]
-		_panel(x, y, w, 56 * s, 0.7)
-		_label(str(room.name).left(28), x + 18 * s, y + 6 * s, 0.9)
-		var where := ("online  ·  room %s" % room.code) if room.online else ("Wi-Fi  ·  %s" % room.ip)
-		_label("%d/%d riders    %s" % [room.players, room.max, where], x + 18 * s, y + 32 * s, 0.6, MUTED)
-		if room.players < room.max:
-			_button("Room%d" % i, "JOIN", x + w - 130 * s, y + 3 * s, 120 * s)
-		else:
-			_label("FULL", x + w - 100 * s, y + 16 * s, 0.8, MUTED)
-		y += 64 * s
+# ---------------------------------------------------------------- map, dial and pads
+## A track from above, fitted into r: [outline, how to place a point of the world on it].
+func _fit(t: int, r: Rect2) -> Array:
+	if not _maps.has(t):
+		var pts: Array = Track.TRACKS[t].points
+		var n := pts.size()
+		var line := PackedVector2Array()
+		for i in n:  # the same curve the road follows
+			for j in 10:
+				line.append((pts[i] as Vector2).cubic_interpolate(pts[(i + 1) % n], pts[i - 1], pts[(i + 2) % n], j / 10.0))
+		line.append(line[0])
+		_maps[t] = line
+	var box := Rect2(_maps[t][0], Vector2.ZERO)
+	for p: Vector2 in _maps[t]:
+		box = box.expand(p)
+	var k := minf(r.size.x / box.size.x, r.size.y / box.size.y)
+	var place := Transform2D(0.0, Vector2(k, k), 0.0, r.get_center() - box.get_center() * k)
+	return [place * (_maps[t] as PackedVector2Array), place]
 
 
-func _draw_garage() -> void:
-	if not Net.home:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.3))
-	_header("GARAGE")
-	var b: Dictionary = Catalog.BIKES[Net.bike_model]
-	var x := 80 * s
-	var y := 110 * s
-	_panel(x - 20 * s, y - 10 * s, 420 * s, 230 * s, 0.7)
-	_label(b.name, x, y, 1.4)
-	_label("ENGINE  " + b.motor, x, y + 46 * s, 0.75, ACCENT)
-	y += 90 * s
-	# Bars from the slowest to the best value among the six, so the differences are easy to see.
-	for row in [["SPEED", b.top, 88.0, 120.0, "%d km/h" % b.top], ["TORQUE", b.torque, 0.75, 1.2, "%d%%" % roundi(b.torque * 100)],
-			["HANDLING", b.handling, 0.75, 1.25, "%d%%" % roundi(b.handling * 100)]]:
-		_label(row[0], x, y, 0.65, MUTED)
-		var k := clampf((row[1] - row[2]) / (row[3] - row[2]), 0.05, 1.0)
-		draw_rect(Rect2(x + 110 * s, y + 4 * s, 180 * s, 12 * s), Color(1, 1, 1, 0.12))
-		draw_rect(Rect2(x + 110 * s, y + 4 * s, 180 * s * k, 12 * s), ACCENT)
-		_label(row[4], x + 300 * s, y, 0.65, Color.WHITE)
-		y += 34 * s
-	_draw_picker(80 * s, size.y - 190 * s)
+func _map(t: int, r: Rect2, wide: float) -> Array:
+	r.position.x += slide
+	var fit := _fit(t, r)
+	draw_polyline(fit[0], Color(0, 0, 0, 0.7 * fade), wide * 2.6, true)
+	draw_polyline(fit[0], Color(PAPER, fade), wide, true)
+	var line: Vector2 = fit[0][0]
+	draw_line(line - Vector2(0, wide * 2.4), line + Vector2(0, wide * 2.4), Color(ACCENT, fade), wide * 1.3)
+	return fit
 
 
-func _draw_profile() -> void:
-	_header("PROFILE")
-	var x := 80 * s
-	var w := 420 * s
-	var y := 130 * s
-	_label("RIDER NAME  (%s to change)" % ("tap" if _touch_device else "type"), x, y, 0.7, MUTED)
-	y += 26 * s
-	_panel(x, y, w, 48 * s, 0.8)
-	_hits.append([Rect2(x, y, w, 48 * s), "Name"])  # phones: opens the on-screen keyboard
-	_label(Net.player_name + ("_" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5 else ""), x + 18 * s, y + 10 * s)
-	y += 90 * s
-	_label("CAREER POINTS", x, y, 0.7, MUTED)
-	_label(str(Profile.total_points()), x, y + 24 * s, 1.6, ACCENT)
-	y += 100 * s
-	_label("BEST LAPS", x, y, 0.7, MUTED)
-	y += 30 * s
-	for t in Track.TRACKS.size():
-		var best := Profile.best_lap(t)
-		_panel(x, y, w, 40 * s, 0.6)
-		_label(Track.TRACKS[t].name, x + 18 * s, y + 9 * s, 0.8)
-		_label(_clock(best) if best > 0 else "-", x + w - 130 * s, y + 9 * s, 0.8, PURPLE if best > 0 else MUTED)
-		y += 48 * s
+func _draw_minimap(order: Array, r: Rect2) -> void:
+	_box(r.position.x, r.position.y, r.size.x, r.size.y, Color(INK, 0.5), 6)
+	var place: Transform2D = _map(Net.track_id, r.grow(-18), 3.5)[1]
+	order = order.duplicate()
+	order.erase(Net.my_id())
+	order.append(Net.my_id())  # you on top
+	for id in order:
+		var pos: Vector3 = Net.riders[id].pos
+		var dot := place * Vector2(pos.x, pos.z)
+		draw_circle(dot, 9 if id == Net.my_id() else 6.5, PAPER if id == Net.my_id() else INK, true, -1, true)
+		draw_circle(dot, 6.5 if id == Net.my_id() else 5.0, Catalog.color(Net.riders[id].number), true, -1, true)
 
 
-## One screen up: sub-screens to MAIN, the garage back to the lobby, the lobby out of the room. Mid-race it is
-## QUIT RACE (still needing the second tap). On phones, back on MAIN closes the game.
+## Revs round the outside, speed in the middle, gear below.
+func _draw_dial(c: Vector2, r: float) -> void:
+	var k := r / 96.0
+	_glow(c.x, c.y, r * 1.75, Color(INK, 0.8))
+	draw_circle(c, r, Color(INK, 0.62), true, -1, true)
+	var parts := 36
+	var turn := deg_to_rad(250.0) / parts
+	for i in parts:
+		var a := deg_to_rad(145.0) + i * turn
+		var hot := i >= parts * 0.8
+		var on := i < bike.revs * parts
+		var col: Color = (RED if hot else ACCENT.lerp(PAPER, 0.75 - i / float(parts))) if on else Color(RED if hot else PAPER, 0.3 if hot else 0.17)
+		draw_arc(c, r * 1.04, a, a + turn * 0.62, 3, Color(col, col.a * fade), 13 * k, true)
+	_figures(str(roundi(absf(bike.speed) * 3.6)), c.x, c.y - 8 * k, 84 * k, PAPER, sport_lean, 1)
+	_text("km/h", c.x, c.y + 38 * k, maxf(17 * k, 13), MUTED, plain, 1)
+	_box(c.x - 20 * k, c.y + 58 * k, 40 * k, 36 * k, ACCENT, 2, LEAN)
+	_text(str(bike.gear + 1) if absf(bike.speed) > 0.5 else "N", c.x, c.y + 76 * k, 32 * k, INK, sport_lean, 1)
+
+
+## Phone buttons: steer arrows, brake and gas pedals, and a boot for kick. Points are in units of the radius.
+func _draw_pad(i: int, box: Rect2, down: bool, ready := true) -> void:
+	var c := box.get_center()
+	var r := box.size.x / 2.0
+	var tint: Color = [PAPER, PAPER, RED, GREEN, ACCENT][i]
+	var a := 1.0 if ready else 0.4  # waiting for the start: visible, clearly not live yet
+	draw_circle(c, r, Color(INK, 0.42 * a + 0.1), true, -1, true)
+	if down:
+		_glow(c.x, c.y, r * 1.5, Color(tint, 0.6))
+	draw_arc(c, r - 3, 0, TAU, 64, Color(tint, (1.0 if down else 0.6) * a), 4, true)
+	var ink := Color(tint, (1.0 if down else 0.85) * a)
+	match i:
+		0, 1:
+			var f := -1.0 if i == 0 else 1.0
+			draw_polyline(PackedVector2Array([c + Vector2(-0.2 * f, -0.42) * r, c + Vector2(0.26 * f, 0) * r, c + Vector2(-0.2 * f, 0.42) * r]), ink, r * 0.2, true)
+		2, 3:  # wide and short for the brake, tall for the gas, with grip ridges
+			var w := 0.46 if i == 2 else 0.32
+			var h := 0.3 if i == 2 else 0.46
+			_box(c.x - w * r, c.y - (h + 0.1) * r, 2 * w * r, 2 * h * r, ink, 7)
+			for j in 4:
+				var y := c.y + (-h - 0.1 + (j + 0.75) * 2 * h / 4.5) * r
+				draw_line(Vector2(c.x - (w - 0.1) * r, y), Vector2(c.x + (w - 0.1) * r, y), Color(INK, 0.6), 3)
+			_text("BRAKE" if i == 2 else "GAS", c.x, c.y + 0.6 * r, 20, ink, sport, 1)
+		4:  # a boot kicking forward, with speed lines
+			_shape(Transform2D(0.0, Vector2(r, r), 0.0, c) * PackedVector2Array([Vector2(-0.3, -0.52), Vector2(0.05, -0.52), Vector2(0.05, 0.02),
+				Vector2(0.48, 0.1), Vector2(0.58, 0.28), Vector2(0.55, 0.38), Vector2(-0.3, 0.38)]), ink)
+			for j in 3:
+				var y := c.y + (-0.3 + j * 0.24) * r
+				draw_line(Vector2(c.x - 0.76 * r, y), Vector2(c.x - 0.46 * r, y), ink, 4, true)
+
+
+# ---------------------------------------------------------------- pause
+## Mid-race menu. Solo freezes the world and the clock; with friends the race goes on behind it.
+func _draw_pause() -> void:
+	_hits.clear()  # nothing behind it can be pressed
+	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.5 * fade))
+	_shade(Rect2(0, 0, size.x * 0.6, size.y), Color(INK, 0.85 * fade), Color(INK, 0.0))
+	var x := _edge + 40
+	_text("PAUSED" if Net.solo else "RACE MENU", x, 196, 110, PAPER, sport_lean)
+	_chequer(x - 4, 246, 34, 9)
+	if not Net.solo:
+		_text("The race goes on while this is open", x, 290, 18, MUTED)
+	var y := 318.0
+	_button("Resume", "RESUME", x, y, 400, 68, "play", "", true)
+	y += 80
+	if Net.is_host():
+		_button("Start", "RESTART RACE", x, y, 400, 60, "again")
+		y += 72
+	var sure := _real() < _quit_armed_until
+	_button("Quit", "PRESS AGAIN TO QUIT" if sure else "QUIT RACE", x, y, 400, 60, "door", "" if Net.solo or not Net.is_host() or sure else "This ends the race for everyone")
+
+
+## Freeze a solo race while the pause menu is open; drop the menu once the race is over or left.
+func _sync_pause() -> void:
+	if screen == "pause" and not _racing():
+		screen = "main" if Net.home else ""
+	var want := screen == "pause" and Net.solo
+	if want == get_tree().paused:
+		return
+	if want:
+		_paused_at = _real()
+	else:
+		Net._clock_offset -= _real() - _paused_at  # the race clock skips the pause
+	get_tree().paused = want
+
+
+# ---------------------------------------------------------------- input
+func _pads() -> Array[Rect2]:
+	var b := size.y * 0.2
+	var m := size.y * 0.04
+	var y := size.y - m - b
+	var left := _edge - 24.0 + m
+	var out: Array[Rect2] = []
+	for x: float in [left, left + m + b, size.x - left - m - 2 * b, size.x - left - b]:
+		out.append(Rect2(x, y, b, b))
+	out.append(Rect2(size.x - left - b, y - m - b, b, b))  # KICK above GAS
+	return out
+
+
+## One screen up: sub-screens to MAIN, the garage back to the lobby, the lobby out of the room. Mid-race it opens and
+## closes the pause menu. On phones, back on MAIN closes the game.
 func _back() -> void:
 	if Net.home:
 		if screen == "main" or screen == "":
@@ -398,243 +711,15 @@ func _back() -> void:
 			screen = "play" if screen == "join" else "main"
 	elif screen == "garage":
 		screen = ""
-	elif Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING:
+	elif _racing():
 		screen = "" if screen == "pause" else "pause"
 	else:
 		Net.leave()
 
 
-## Mid-race menu. Solo freezes the world and the clock; with friends the race goes on behind it.
-func _draw_pause() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.012, 0.02, 0.6))
-	var w := 360 * s
-	var x := (size.x - w) * 0.5
-	var y := size.y * 0.28
-	_label("PAUSED" if Net.solo else "RACE MENU", x, y, 1.8, ACCENT)
-	if not Net.solo:
-		_label("The race goes on while this is open", x, y + 52 * s, 0.7, MUTED)
-	y += 90 * s
-	_button("Resume", "RESUME", x, y, w)
-	y += 62 * s
-	if Net.is_host():
-		_button("Start", "RESTART RACE", x, y, w)
-		y += 62 * s
-	var sure := Time.get_ticks_msec() / 1000.0 < _quit_armed_until
-	_button("Quit", "TAP AGAIN TO QUIT" if sure else ("QUIT RACE" if Net.solo or not Net.is_host() else "QUIT  (ENDS RACE FOR ALL)"), x, y, w)
-
-
-## Freeze a solo race while the pause menu is open; drop the menu once the race is over or left.
-func _sync_pause() -> void:
-	if screen == "pause" and (Net.home or not (Net.phase == Net.Phase.COUNTDOWN or Net.phase == Net.Phase.RACING)):
-		screen = "main" if Net.home else ""
-	var want := screen == "pause" and Net.solo
-	if want == get_tree().paused:
-		return
-	var real := Time.get_ticks_msec() / 1000.0
-	if want:
-		_paused_at = real
-	else:
-		Net._clock_offset -= real - _paused_at  # the race clock skips the pause
-	get_tree().paused = want
-
-
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:  # Android back gesture
 		_back()
-
-
-func _draw_results(order: Array, cx: float, vh: float) -> void:
-	# Classification: winner's time, everyone else's gap to it, and best laps (fastest of all in purple).
-	var w := 620 * s
-	var x := cx - w * 0.5
-	var top := vh * 0.2
-	var fastest := -1.0
-	for id in order:
-		var b: float = Net.riders[id].best
-		if b > 0 and (fastest < 0 or b < fastest):
-			fastest = b
-	_panel(x, top, w, (104 + 40 * order.size()) * s, 0.85)
-	_label("RESULTS", x + 24 * s, top + 16 * s, 1.3, ACCENT)
-	_label("POS   NO.  RIDER", x + 24 * s, top + 64 * s, 0.6, MUTED)
-	_label("TIME / GAP", x + w - 270 * s, top + 64 * s, 0.6, MUTED)
-	_label("BEST LAP", x + w - 130 * s, top + 64 * s, 0.6, MUTED)
-	var winner: float = Net.riders[order[0]].finish if not order.is_empty() else -1.0
-	var podium := [Color(1, 0.78, 0.1), Color(0.8, 0.82, 0.86), Color(0.8, 0.5, 0.25)]
-	for i in order.size():
-		var r: Dictionary = Net.riders[order[i]]
-		var y := top + (92 + 40 * i) * s
-		draw_rect(Rect2(x + 24 * s, y + 4 * s, 6 * s, 24 * s), podium[i] if i < 3 else Color(0.3, 0.3, 0.32))
-		_label("%d    #%d   %s" % [i + 1, r.number, r.name], x + 40 * s, y, 0.85, ACCENT if order[i] == Net.my_id() else Color.WHITE)
-		var time_text := "racing..." if r.finish < 0 else (_clock(r.finish) if i == 0 else "+%.2fs" % (r.finish - winner))
-		_label(time_text, x + w - 270 * s, y, 0.85, MUTED)
-		if r.best > 0:
-			_label(_clock(r.best), x + w - 130 * s, y, 0.85, PURPLE if r.best == fastest else MUTED)
-	if score:
-		var y := top + (104 + 40 * order.size() + 10) * s
-		_panel(x, y, w, 50 * s, 0.85)
-		_label("YOUR POINTS  %d" % score.points, x + 24 * s, y + 12 * s, 0.95, ACCENT)
-		var record := Profile.best_lap(Net.track_id)
-		if record > 0:
-			_label("Your record here  " + _clock(record), x + w - 300 * s, y + 15 * s, 0.75, MUTED)
-		for p in score.popups:  # NEW BEST LAP and friends still show on the results
-			if p.big:
-				_label(p.text, cx - 160 * s, y + 70 * s, 1.1, PURPLE)
-
-
-## Speed: streaks rushing past the screen edges above about 80 km/h, stronger near the top speed.
-func _draw_speed(vw: float, vh: float) -> void:
-	var k := clampf((absf(bike.speed) / Bike.TOP_SPEED - 0.72) / 0.28, 0, 1)
-	if k <= 0:
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = Engine.get_process_frames() / 2  # new streaks every other frame: they flicker past
-	var c := Vector2(vw * 0.5, vh * 0.45)
-	for i in int(10 + 22 * k):
-		var a := rng.randf_range(0, TAU)
-		var dir := Vector2(cos(a), sin(a) * 0.6)
-		var r0 := rng.randf_range(0.55, 0.8) * vw * 0.5
-		var r1 := r0 + rng.randf_range(40, 140) * s * (0.5 + k)
-		draw_line(c + dir * r0, c + dir * r1, Color(1, 1, 1, 0.18 * k), 2.0 * s)
-
-
-## Points and combo at the top, event pop-ups rising above the bike, and the slipstream tag.
-func _draw_score(cx: float, vh: float) -> void:
-	var text := "%d" % score.points
-	_label(text, cx - text.length() * 11 * s, 22 * s, 1.6, Color.WHITE)
-	_label("POINTS", cx - 30 * s, 64 * s, 0.6, MUTED)
-	if score.combo > 1:
-		_label("x%d" % score.combo, cx + text.length() * 11 * s + 14 * s, 26 * s, 1.3, ACCENT)
-	if bike.draft > 0.5:
-		_label("SLIPSTREAM", cx - 62 * s, vh * 0.62, 0.9, Color(0.4, 0.85, 1))
-	var t := Time.get_ticks_msec() / 1000.0
-	var y := vh * 0.36
-	for p in score.popups:
-		var age: float = t - p.t
-		var fs := 1.2 if p.big else 1.0
-		var col := Color(PURPLE if p.big else ACCENT, clampf(1.6 - age, 0, 1))
-		var w := _font.get_string_size(p.text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(18 * fs * s)).x
-		_label(p.text, cx - w * 0.5, y - age * 40 * s, fs, col)
-		y += 34 * s
-
-
-func _draw_picker(x: float, y: float) -> void:
-	var w := 150 * s
-	var h := 84 * s
-	var gap := 8 * s
-	_label("CHOOSE YOUR BIKE", x, y - 30 * s, 0.8, ACCENT)
-	for i in Catalog.BIKES.size():
-		var px := x + i * (w + gap)
-		var mine := bike.model == i
-		draw_rect(Rect2(px, y, w, h + 26 * s), Color(0.02, 0.025, 0.035, 0.85 if mine else 0.55))
-		draw_texture_rect(_cards[i], Rect2(px, y, w, h), false)
-		draw_rect(Rect2(px, y + h + 22 * s, w, 4 * s), ACCENT if mine else Color(1, 1, 1, 0.15))
-		_label(Catalog.BIKES[i].name, px + 8 * s, y + h + 2 * s, 0.6, ACCENT if mine else Color.WHITE)
-		_hits.append([Rect2(px, y, w, h + 26 * s), "Bike%d" % i])
-	_label("Bike: %s. %s" % [Catalog.BIKES[maxi(bike.model, 0)].credit, Catalog.RIDER_CREDIT], x, y + h + 32 * s, 0.5, MUTED)
-
-
-func _draw_minimap(order: Array, x: float, y: float, sz: float) -> void:
-	if _outline_of != track:
-		_outline_of = track
-		_outline.clear()
-		for i in 128:
-			var p: Vector3 = track.frame(track.length * i / 128.0)[0]
-			_outline.append(Vector2(p.x, p.z))
-		_bounds = Rect2(_outline[0], Vector2.ZERO)
-		for p in _outline:
-			_bounds = _bounds.expand(p)
-	var k := (sz - 24 * s) / maxf(_bounds.size.x, _bounds.size.y)
-	var off := Vector2(x, y) + (Vector2(sz, sz) - _bounds.size * k) * 0.5
-	var map := func(p: Vector2) -> Vector2: return off + (p - _bounds.position) * k
-	_panel(x, y, sz, sz)
-	var pts := PackedVector2Array()
-	for p in _outline:
-		pts.append(map.call(p))
-	pts.append(pts[0])
-	draw_polyline(pts, Color(0, 0, 0, 0.8), 7 * s)
-	draw_polyline(pts, Color(0.75, 0.75, 0.78), 3 * s)
-	var start: Vector2 = pts[0]
-	draw_rect(Rect2(start - Vector2(3, 6) * s, Vector2(6, 12) * s), Color.WHITE)
-	for id in order:
-		var r: Dictionary = Net.riders[id]
-		var dot: Vector2 = map.call(Vector2(r.pos.x, r.pos.z))
-		if id == Net.my_id():
-			draw_circle(dot, 8 * s, Color.WHITE)
-		draw_circle(dot, 5.5 * s, Catalog.color(r.number))
-
-
-func _draw_speedometer(kmh: float, c: Vector2, r: float) -> void:
-	# 270-degree dial from 0 to 140 km/h, starting bottom-left and sweeping clockwise.
-	var dir := func(k: float) -> Vector2:
-		var a := deg_to_rad(135.0 + 270.0 * clampf(k / 140.0, 0, 1))
-		return Vector2(cos(a), sin(a))
-	draw_circle(c, r + 14 * s, Color(0.01, 0.012, 0.02, 0.7))
-	var k := 0.0
-	while k < 140:
-		var col := Color(0.9, 0.1, 0.05) if k >= 115 else (ACCENT if k < kmh else Color(0.3, 0.3, 0.32))
-		draw_line(c + dir.call(k) * r, c + dir.call(k + 2) * r, col, 5 * s)
-		k += 2
-	for t in range(0, 141, 10):
-		var major := t % 20 == 0
-		var d: Vector2 = dir.call(t)
-		draw_line(c + d * (r - (16 if major else 9) * s), c + d * (r - 4 * s), Color.WHITE, (2.5 if major else 1.5) * s)
-		if t % 40 == 0:
-			_label(str(t), c.x + d.x * (r - 36 * s) - 12 * s, c.y + d.y * (r - 36 * s) - 12 * s, 0.75, MUTED)
-	var n: Vector2 = dir.call(kmh)
-	draw_line(c - n * 12 * s, c + n * (r - 10 * s), Color(1, 0.15, 0.05), 4 * s)
-	draw_circle(c, 9 * s, Color(0.85, 0.85, 0.85))
-	var digits := str(roundi(kmh))
-	_label(digits, c.x - digits.length() * 11 * s, c.y + r * 0.3 - 6 * s, 1.5)
-	_label("km/h", c.x - 20 * s, c.y + r * 0.3 + 34 * s, 0.75, MUTED)
-
-
-## Phone buttons: steer arrows, brake and gas pedals, and a boot for kick. Points are in units of the radius.
-func _draw_pad(i: int, c: Vector2, r: float, down: bool, ready := true) -> void:
-	var tint: Color = [Color(1, 1, 1), Color(1, 1, 1), Color(0.95, 0.2, 0.15), Color(0.25, 0.9, 0.3), Color(1, 0.6, 0.1)][i]
-	if not ready:
-		tint.a = 0.4  # waiting for the start: visible, clearly not live yet
-	draw_circle(c, r, Color(0.02, 0.025, 0.035, 0.6 if down else 0.4))
-	draw_arc(c, r - 3 * s, 0, TAU, 48, Color(tint, (0.9 if down else 0.55) * tint.a), 5 * s, true)
-	var shape := func(pts: Array, col: Color) -> void:
-		var poly := PackedVector2Array()
-		for q in pts:
-			poly.append(c + q * r)
-		draw_colored_polygon(poly, col)
-	var ink := Color(tint, (1.0 if down else 0.85) * tint.a)
-	match i:
-		0, 1:  # arrow
-			var f := -1.0 if i == 0 else 1.0
-			shape.call([Vector2(0.45 * f, 0), Vector2(-0.1 * f, -0.45), Vector2(-0.1 * f, -0.18), Vector2(-0.45 * f, -0.18),
-				Vector2(-0.45 * f, 0.18), Vector2(-0.1 * f, 0.18), Vector2(-0.1 * f, 0.45)], ink)
-		2, 3:  # pedal: wide and short for the brake, tall for the gas, with grip ridges
-			var w := 0.5 if i == 2 else 0.36
-			var h := 0.36 if i == 2 else 0.52
-			draw_rect(Rect2(c + Vector2(-w, -h) * r, Vector2(2 * w, 2 * h) * r), ink)
-			var ridges := 4 if i == 2 else 5
-			for k in ridges:
-				var y := -h + (k + 0.75) * (2 * h) / (ridges + 0.5)
-				draw_line(c + Vector2(-w + 0.08, y) * r, c + Vector2(w - 0.08, y) * r, Color(0, 0, 0, 0.55), 3 * s)
-			_label("BRAKE" if i == 2 else "GAS", c.x - (0.36 if i == 2 else 0.22) * r, c.y + (h + 0.06) * r, 0.55, ink)
-		4:  # boot kicking forward, with speed lines
-			shape.call([Vector2(-0.35, -0.55), Vector2(0.0, -0.55), Vector2(0.0, 0.05), Vector2(0.45, 0.12), Vector2(0.55, 0.3),
-				Vector2(0.5, 0.4), Vector2(-0.35, 0.4)], ink)
-			draw_rect(Rect2(c + Vector2(-0.38, 0.4) * r, Vector2(0.92, 0.1) * r), Color(0.1, 0.1, 0.1, 0.9))
-			for k in 3:
-				var y := -0.3 + k * 0.25
-				draw_line(c + Vector2(-0.8, y) * r, c + Vector2(-0.5, y) * r, ink, 4 * s)
-
-
-# ---------------------------------------------------------------- input
-func _pads() -> Array[Rect2]:
-	var b := size.y * 0.2
-	var m := size.y * 0.04
-	var y := size.y - m - b
-	var xs := [m, 2 * m + b, size.x - 2 * (m + b), size.x - m - b]
-	var out: Array[Rect2] = []
-	for x in xs:
-		out.append(Rect2(x, y, b, b))
-	out.append(Rect2(xs[3], y - m - b, b, b))  # KICK above GAS
-	return out
 
 
 func _input(event: InputEvent) -> void:
@@ -651,28 +736,24 @@ func _input(event: InputEvent) -> void:
 		for p in _touches.values():
 			touch_steer += float(pads[1].has_point(p)) - float(pads[0].has_point(p))
 			touch_throttle += float(pads[3].has_point(p)) - float(pads[2].has_point(p))
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		return
+	var riding := _racing() and screen != "pause"
+	if event.is_action_pressed("ui_cancel") or _pad(event, JOY_BUTTON_B) and not riding or _pad(event, JOY_BUTTON_START) and _racing():
 		_back()
 		return
 	if Net.home and screen == "profile" and event is InputEventKey and event.pressed and not event.echo:  # rider name
 		if event.keycode == KEY_BACKSPACE:
 			Net.player_name = Net.player_name.left(-1)
 			Profile.set_rider("name", Net.player_name)
-		elif event.unicode >= 32 and event.unicode < 127 and Net.player_name.length() < 14:
+			return
+		if event.unicode >= 32 and event.unicode < 127:
 			var ch := char(event.unicode).to_upper()
-			if ch == " " or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			if Net.player_name.length() < 14 and (ch == " " or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9")):
 				Net.player_name += ch
 				Profile.set_rider("name", Net.player_name)
-
-
-func _gui_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
-		return
-	for hit in _hits:
-		if (hit[0] as Rect2).has_point(event.position):
-			_click(hit[1])
-			accept_event()
 			return
+	if not riding and _navigate(event):
+		get_viewport().set_input_as_handled()
 
 
 func _click(id: String) -> void:
@@ -701,18 +782,19 @@ func _click(id: String) -> void:
 			Net.find_online()
 		"Leave": Net.leave()
 		"Quit":
-			if Time.get_ticks_msec() / 1000.0 < _quit_armed_until:
+			if _real() < _quit_armed_until:
 				_quit_armed_until = 0.0
 				screen = ""
 				_sync_pause()  # unfreeze before leaving resets the clock
 				Net.leave()
 			else:
-				_quit_armed_until = Time.get_ticks_msec() / 1000.0 + 3.0
+				_quit_armed_until = _real() + 3.0
 		"Pause": screen = "pause"
 		"Resume": screen = ""
 		"Start":
 			screen = ""
 			_sync_pause()  # unfreeze before the new race reads the clock
+			_lights_heard = 0
 			Net.start_race()
 		"TrackPrev": Net.set_track(Net.track_id - 1)
 		"TrackNext": Net.set_track(Net.track_id + 1)

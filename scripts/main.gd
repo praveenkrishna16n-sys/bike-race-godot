@@ -1,6 +1,7 @@
 extends Node3D
 ## Builds the world, rides the local bike, shows everyone else's, and runs the chase camera.
 ## Test helpers after `--`: --solo --host --find --autojoin --autostart=S --laps=N --track=N --autoride --autokick --touch --hostonline --joinonline --server=URL --bike=N --startat=M --screen=S --time=N
+## --cam=F,U,R (camera F m ahead, U m above and R m right of the bike, looking at it) --nohud
 ## --name=X --shot=S --shotname=F (saves shots/F.png, default shot, in the project folder after S seconds, then quits).
 
 var track := Track.new()
@@ -14,6 +15,7 @@ var score := Score.new()
 var ghost := Ghost.new()
 
 var _args := OS.get_cmdline_user_args()
+var _cam := _arg("--cam").split_floats(",", false)
 var _autostart := -1.0
 var _shot := -1.0
 var _started := 0.0
@@ -39,6 +41,7 @@ func _arg(key: String, fallback := "") -> String:
 
 
 func _ready() -> void:
+	Net.track_id = clampi(_arg("--track", "0").to_int(), 0, Track.TRACKS.size() - 1)
 	track.id = Net.track_id
 	add_child(track)
 	Net.track = track
@@ -81,16 +84,16 @@ func _ready() -> void:
 	Net.got_knocked.connect(bike.knocked)
 	Net.race_started.connect(score.reset)
 	Net.race_started.connect(func(): _finish_seen = false)
-	Net.race_started.connect(func(): bike.place(track.grid_slot(maxi(Net.me().get("grid", 1) - 1, 0))); _snap_camera())
+	Net.race_started.connect(func(): bike.place(track.grid_slot(maxi(Net.me().get("grid", 1) - 1, 0)) if _arg("--startat") == "" else track.point_at(_arg("--startat").to_float())); _snap_camera())
 
 	if _arg("--name") != "":
 		Net.player_name = _arg("--name")
 	Net.laps = clampi(_arg("--laps", "3").to_int(), 1, Net.MAX_LAPS)
-	Net.track_id = clampi(_arg("--track", "0").to_int(), 0, Track.TRACKS.size() - 1)
 	Net.tod = clampi(_arg("--time", "0").to_int(), 0, Track.TIMES.size() - 1)
 	_autostart = _arg("--autostart", "-1").to_float()
 	_shot = _arg("--shot", "-1").to_float()
 	hud.screen = _arg("--screen", hud.screen)  # test helper: open a menu screen
+	hud.visible = not "--nohud" in _args
 	if "--solo" in _args:
 		Net.play_solo()
 	elif "--host" in _args:
@@ -140,7 +143,7 @@ func _process(dt: float) -> void:
 		for id in Net.standings():
 			var r: Dictionary = Net.riders[id]
 			print("rider #%d %s lap %d progress %.0f finish %.1f best %.1f" % [r.number, r.name, r.lap, r.progress, r.finish, r.best])
-		print("fps ", Engine.get_frames_per_second(), " shot saved; lap ", track.length, " m, city ends ", track.city_end, " m; points ", score.points, " combo ", score.combo, "; triangles ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+		print("fps ", Engine.get_frames_per_second(), " shot saved; lap ", track.length, " m, city ends ", track.city_end, " m; points ", score.points, " combo ", score.combo, "; triangles ", get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME), " + shadows ", get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME), "; draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 		get_tree().quit()
 
 	if track.tod != Net.tod:
@@ -187,6 +190,7 @@ func _process(dt: float) -> void:
 	score.update(bike, track)
 	_finish_moment()
 	ghost.update(dt, bike)
+	bike.wear(Net.me().get("number", Net.NUMBERS[0]))
 	bike.animate(dt)
 	Net.report(bike.position, bike.rotation.y, bike.speed, bike.model, bike.kick_side)
 
@@ -210,6 +214,7 @@ func _process(dt: float) -> void:
 				others[id] = b
 			var other: Bike = others[id]
 			other.set_model(r.model)
+			other.wear(r.number)
 			var seen: Array = Net.sample(id, dt)
 			_seen[id] = seen[0]
 			_seen_yaw[id] = seen[1]
@@ -333,6 +338,9 @@ func _finish_moment() -> void:
 
 func _camera_target() -> Transform3D:
 	var up := Vector3.UP
+	if _cam.size() == 3:  # test helper: a fixed view of the bike
+		var side := bike.global_basis.x.cross(up)
+		return Transform3D(Basis(), bike.position + bike.global_basis.x * _cam[0] + up * _cam[1] + side * _cam[2]).looking_at(bike.position + up * 0.9)
 	var me := Net.me()
 	if not Net.home and Net.phase == Net.Phase.COUNTDOWN:  # start lights: sweep from in front of the bike round to behind it
 		var e := smoothstep(0.0, 1.0, (Net.now() - (Net.start_time - 3.0)) / 3.0)
@@ -341,17 +349,23 @@ func _camera_target() -> Transform3D:
 		return Transform3D(Basis(), eye).looking_at((bike.position + up).lerp(bike.position + f * 9.0 + up * 0.2, e))
 	if Time.get_ticks_msec() / 1000.0 < _finish_cam_until:  # the trackside camera follows the bike past
 		return Transform3D(Basis(), _finish_cam).looking_at(bike.position + up * 0.9)
-	if Net.home or hud.screen == "garage" or (not Net.home and not me.is_empty() and me.finish >= 0):  # menus, garage and results: a slow orbit round the bike
-		var a := Time.get_ticks_msec() / 1000.0 * 0.3
-		return Transform3D(Basis(), bike.position + Vector3(cos(a), 0, sin(a)) * 6.5 + up * 2.4).looking_at(bike.position + up * 0.9)
+	if _showing():  # a slow orbit round the bike
+		var a := bike.rotation.y + 0.9 + Time.get_ticks_msec() / 1000.0 * 0.16
+		return Transform3D(Basis(), bike.position + Vector3(cos(a), 0, sin(a)) * 6.0 + up * 1.35).looking_at(bike.position + up * 0.85)
 	var fwd := Basis(Vector3.UP, _cam_yaw).x
 	var eye := bike.position - fwd * 3.4 + Vector3.UP * 2.3  # close to the bike, but high enough to see traffic over the rider
 	return Transform3D(Basis(), eye).looking_at(bike.position + fwd * 9.0 + Vector3.UP * 0.2)  # aim down the road: bike sits low in the frame
 
 
+## Menus, garage and results: the bike is on show, to the right of what there is to read.
+func _showing() -> bool:
+	return Net.home or hud.screen == "garage" or Net.me().get("finish", -1.0) >= 0
+
+
 func _snap_camera() -> void:
 	_cam_yaw = bike.rotation.y
 	camera.transform = _camera_target()
+	camera.h_offset = -1.15 if _showing() else 0.0
 
 
 func _follow_camera(dt: float) -> void:
@@ -366,4 +380,6 @@ func _follow_camera(dt: float) -> void:
 		camera.position -= (track.frame(at.x)[2] as Vector3) * signf(at.y) * (absf(at.y) - limit)
 	if bike.shake > 0:
 		camera.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * bike.shake * 0.25
-	camera.fov = 66.0 + 8.0 * clampf(absf(bike.speed) / Bike.TOP_SPEED, 0, 1)
+	var show := _showing() and Time.get_ticks_msec() / 1000.0 >= _finish_cam_until
+	camera.h_offset = lerpf(camera.h_offset, -1.15 if show else 0.0, clampf(dt * 5.0, 0, 1))
+	camera.fov = lerpf(camera.fov, 40.0 if show else 66.0 + 8.0 * clampf(absf(bike.speed) / Bike.TOP_SPEED, 0, 1), clampf(dt * (5.0 if show or camera.fov < 60.0 else 22.0), 0, 1))

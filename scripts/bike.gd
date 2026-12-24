@@ -24,13 +24,15 @@ var throttle_in := 0.0         # our own rider's throttle, for the engine sound
 const ENGINE_RPM := {"V4": [1800, 5000, 9000, 13500], "Four": [1700, 4600, 8200, 12500], "Triple": [1500, 4200, 7400, 10800],
 	"Single": [1900, 4800, 7800, 10500], "Thumper": [1300, 3400, 6000, 9000], "Classic": [1200, 3200, 5600, 8600]}
 const KICK_TIME := 0.55  # wind-up, snap out, pull back
+const STRIKE := Vector3(-0.08, 0.76, 1.02)  # where the boot lands, from the middle of the bike
+const SOLE := 0.14  # from ankle to sole
 
 var _lean := 0.0
 var _steer := 0.0  # the handlebar: follows the input over a fraction of a second, not instantly
 var _last_yaw := 0.0
 var _front_angle := 0.0
 var _rear_angle := 0.0
-var _revs := 0.25
+var revs := 0.25
 var _on_throttle := 0.0
 var _last_speed := 0.0
 var _lean_node := Node3D.new()
@@ -39,30 +41,46 @@ var _front := Node3D.new()
 var _rear := Node3D.new()
 var _layers: Array[AudioStreamPlayer3D] = []
 var _engine_set := ""
-var _gear := 0
+var gear := 0
 var _shift_cut := 0.0
 var _pop := AudioStreamPlayer3D.new()
 var _kick_t := 0.0
 var _remote_kick := 0.0
-var _head: Node3D            # the helmet, split off at the neck by tools/split_head.py
+var _head: Node3D            # turns at the neck; carries the helmet
 var _head_basis := Basis()
+var _suit: Array[ShaderMaterial] = []  # the rider's leathers, and the paint of their helmet: both in their own colour
+var _paint := StandardMaterial3D.new()
+var _number := -1
 var _look := 0.0
-var _leg := Node3D.new()    # hip
 var _headlight := SpotLight3D.new()  # on at night
+var _lamp := MeshInstance3D.new()    # the glare of the headlight and of the tail light, which flares under braking
+var _tail := MeshInstance3D.new()
+var _braking := 0.0
+var _speed_was := 0.0
 var _sparks := CPUParticles3D.new()  # scraping a railing
 var _smoke := CPUParticles3D.new()   # hard braking at speed
+var _haze := StandardMaterial3D.new()
 var silent := false  # the ghost: no engine, pops or headlight
 var draft := 0.0  # 0..1: tucked in behind another rider (slipstream), set by main each frame
-var _knee := Node3D.new()
 var _foot := Node3D.new()   # the boot's striking point
 var _wind := AudioStreamPlayer.new()
 var _crash := AudioStreamPlayer3D.new()
 
 
 func _ready() -> void:
+	var shade := MeshInstance3D.new()
+	shade.mesh = Track.model("BikeShade", {"Shade": Track._shader("shade")})
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shade.visible = not silent
+	add_child(shade)
 	add_child(_lean_node)
-	for n in [_body, _front, _rear]:
+	for n in [_body, _front, _rear, _lamp, _tail]:
 		_lean_node.add_child(n)
+	for part: Array in [[_lamp, "BikeLamp"], [_tail, "BikeTail"]]:
+		part[0].mesh = load("res://assets/world/SM_%s.res" % part[1])
+		part[0].material_override = Track._shader("glare")
+		part[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part[0].visible = not silent
 	for i in 4:
 		var layer := AudioStreamPlayer3D.new()
 		layer.unit_size = 8.0
@@ -73,12 +91,15 @@ func _ready() -> void:
 	_pop.stream = load("res://assets/sounds/S_Pop.wav")
 	_pop.unit_size = 8.0
 	add_child(_pop)
-	_build_leg()
+	_lean_node.add_child(_foot)
 	_headlight.position = Vector3(0.85, 0.95, 0)
-	_headlight.rotation_degrees = Vector3(-14, -90, 0)  # spotlights shine down -Z; turn it to the bike's +X, dipped onto the road
-	_headlight.spot_range = 45.0
-	_headlight.spot_angle = 28.0
-	_headlight.light_energy = 8.0
+	_headlight.rotation_degrees = Vector3(-7, -90, 0)  # spotlights shine down -Z; turn it to the bike's +X, dipped onto the road
+	_headlight.spot_range = 70.0
+	_headlight.spot_attenuation = 0.6  # reaches down the road rather than flooding the ground in front of the wheel
+	_headlight.spot_angle = 34.0
+	_headlight.spot_angle_attenuation = 1.8
+	_headlight.light_energy = 9.0
+	_headlight.light_specular = 0.3  # a guard rail right beside it would burn white
 	_headlight.light_color = Color(1, 0.95, 0.85)
 	_headlight.visible = false
 	add_child(_headlight)
@@ -119,11 +140,20 @@ func set_model(i: int) -> void:
 	var rider: Node3D = Catalog.scene("Rider", i).instantiate()
 	_body.add_child(rider)
 	_head = rider.find_child("Head", true, false)
-	if _head:
-		_head_basis = _head.basis
+	_head_basis = _head.basis
+	_dress(rider, i)
 	_front.add_child(Catalog.scene("Bike", i, "_WheelF").instantiate())
 	_rear.add_child(Catalog.scene("Bike", i, "_WheelR").instantiate())
+	for holder in [_body, _front, _rear]:
+		for mi: MeshInstance3D in holder.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shadow := MeshInstance3D.new()  # a far simpler copy casts the shadow
+	shadow.mesh = load("res://assets/world/SM_Shadow_%s.res" % Catalog.BIKES[i].id)
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_body.add_child(shadow)
 	var b: Dictionary = Catalog.BIKES[i]
+	_lamp.position = b.lamp
+	_tail.position = b.tail
 	_front.position = Vector3(b.front[0], b.front[1], 0)
 	_rear.position = Vector3(b.rear[0], b.rear[1], 0)
 	if b.engine != _engine_set:  # this bike's own engine recordings
@@ -134,95 +164,135 @@ func set_model(i: int) -> void:
 				_layers[j].play()
 
 
+## Racing leathers and a full-face helmet for the rider model (a man in a jacket, jeans and trainers).
+func _dress(rider: Node3D, i: int) -> void:
+	_suit.clear()
+	var digits := Track._tex("Digits")
+	for mi: MeshInstance3D in rider.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(s) as StandardMaterial3D
+			var part := ["lambert19", "lambert18", "lambert15", "lambert21"].find(m.resource_name)  # jacket, trousers, skin, shoes
+			if part >= 0:
+				var leather := Track._shader("suit", {"cloth": m.albedo_texture, "creases": m.normal_texture, "digits": digits, "part": part, "neck": Catalog.JOINTS[i][0], "hips": Catalog.JOINTS[i][1]})
+				mi.set_surface_override_material(s, leather)
+				_suit.append(leather)
+	var plain := {"Prop": Track._shader("prop", {"noise": Track._tex("Noise")})}
+	var collar := MeshInstance3D.new()  # stays with the shoulders when the head turns
+	collar.mesh = Track.model("Collar", plain)
+	collar.position = _head.position
+	_head.get_parent().add_child(collar)
+	var helmet := MeshInstance3D.new()
+	helmet.mesh = Track.model("Helmet", plain)
+	for s in helmet.mesh.get_surface_count():
+		if helmet.mesh.call("surface_get_name", s) == "Paint":
+			helmet.set_surface_override_material(s, _paint)
+	_head.add_child(helmet)
+	_number = -1
+
+
+## Put the rider in the colour and number of their entry.
+func wear(number: int) -> void:
+	if number == _number:
+		return
+	_number = number
+	_paint.albedo_color = Catalog.color(number)
+	_paint.roughness = 0.22
+	_paint.metallic = 0.1
+	for m in _suit:
+		m.set_shader_parameter("colour", Catalog.color(number))
+		m.set_shader_parameter("number", number)
+
+
 ## Sparks off railings and tyre smoke: cheap CPU particles, so they work in phone browsers too.
 func _setup_particles() -> void:
-	var dot := QuadMesh.new()
-	dot.size = Vector2(0.06, 0.06)
+	var streak := BoxMesh.new()
+	streak.size = Vector3(0.009, 0.24, 0.009)
 	var hot := StandardMaterial3D.new()
 	hot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	hot.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	hot.albedo_color = Color(1, 0.75, 0.3)
-	hot.emission_enabled = true
-	hot.emission = Color(1, 0.6, 0.2)
-	hot.emission_energy_multiplier = 4.0
-	dot.material = hot
-	_sparks.mesh = dot
-	_sparks.amount = 40
+	hot.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hot.vertex_color_use_as_albedo = true
+	hot.albedo_color = Color(2.0, 1.6, 1.0)  # past white: it blooms
+	streak.material = hot
+	_sparks.mesh = streak
+	_sparks.particle_flag_align_y = true  # each one points the way it flies
+	_sparks.amount = 48
 	_sparks.lifetime = 0.45
 	_sparks.emitting = false
 	_sparks.direction = Vector3(-1, 0.6, 0)
 	_sparks.spread = 35.0
-	_sparks.initial_velocity_min = 4.0
-	_sparks.initial_velocity_max = 9.0
+	_sparks.initial_velocity_min = 3.0
+	_sparks.initial_velocity_max = 10.0
+	_sparks.scale_amount_min = 0.4
+	_sparks.scale_amount_max = 1.2
 	_sparks.gravity = Vector3(0, -12, 0)
-	_sparks.position = Vector3(0, 0.3, 0)
+	_sparks.color_ramp = _ramp(Color(1, 0.85, 0.5), Color(1, 0.2, 0.03, 0.0))
 	add_child(_sparks)
 	var puff := QuadMesh.new()
-	puff.size = Vector2(0.8, 0.8)
-	var grey := StandardMaterial3D.new()
-	grey.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	grey.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	grey.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	grey.vertex_color_use_as_albedo = true
-	puff.material = grey
+	puff.center_offset = Vector3(0, 0.42, 0)  # standing on the road, not cut in half by it
+	var soft := GradientTexture2D.new()
+	soft.gradient = _ramp(Color.WHITE, Color(1, 1, 1, 0))
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(0.5, 0.0)
+	_haze.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_haze.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_haze.billboard_keep_scale = true
+	_haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_haze.vertex_color_use_as_albedo = true
+	_haze.albedo_texture = soft
+	puff.material = _haze
 	_smoke.mesh = puff
-	_smoke.amount = 24
-	_smoke.lifetime = 0.9
+	_smoke.amount = 60
+	_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_smoke.emission_sphere_radius = 0.15
+	_smoke.lifetime = 1.1
 	_smoke.emitting = false
 	_smoke.local_coords = false  # the smoke stays where it was made as the bike rides away
 	_smoke.direction = Vector3(0, 1, 0)
 	_smoke.initial_velocity_min = 0.4
 	_smoke.initial_velocity_max = 1.2
 	_smoke.gravity = Vector3(0, 0.5, 0)
-	_smoke.scale_amount_min = 0.6
-	_smoke.scale_amount_max = 1.6
-	var fade := Gradient.new()
-	fade.set_color(0, Color(0.85, 0.85, 0.85, 0.5))
-	fade.set_color(1, Color(0.85, 0.85, 0.85, 0.0))
-	_smoke.color_ramp = fade
+	_smoke.scale_amount_min = 1.2
+	_smoke.scale_amount_max = 2.2
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.35))
+	grow.add_point(Vector2(1, 1))
+	_smoke.scale_amount_curve = grow
+	_smoke.color_ramp = _ramp(Color(0.86, 0.86, 0.87, 0.4), Color(0.86, 0.86, 0.87, 0.0))
 	_smoke.position = Vector3(-0.7, 0.15, 0)
 	add_child(_smoke)
 
 
-## A kicking leg (the rider model itself is one fixed pose): hip -> thigh -> knee -> shin -> boot, in riding leather.
-func _build_leg() -> void:
-	var leather := StandardMaterial3D.new()
-	leather.albedo_color = Color(0.14, 0.09, 0.07)
-	leather.roughness = 0.55
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.03, 0.03, 0.035)
-	dark.roughness = 0.4
-	var part := func(parent: Node3D, mesh: Mesh, at: Vector3, mat: Material) -> void:
-		var m := MeshInstance3D.new()
-		m.mesh = mesh
-		m.position = at
-		m.material_override = mat
-		parent.add_child(m)
-	var thigh := CapsuleMesh.new()
-	thigh.radius = 0.09
-	thigh.height = 0.46
-	part.call(_leg, thigh, Vector3(0, -0.21, 0), leather)
-	_leg.add_child(_knee)
-	_knee.position = Vector3(0, -0.42, 0)
-	var knee_pad := SphereMesh.new()
-	knee_pad.radius = 0.085
-	knee_pad.height = 0.17
-	part.call(_knee, knee_pad, Vector3.ZERO, dark)
-	var shin := CapsuleMesh.new()
-	shin.radius = 0.075
-	shin.height = 0.44
-	part.call(_knee, shin, Vector3(0, -0.2, 0), leather)
-	var boot := BoxMesh.new()
-	boot.size = Vector3(0.28, 0.13, 0.12)
-	part.call(_knee, boot, Vector3(0.07, -0.44, 0), dark)
-	var sole := BoxMesh.new()
-	sole.size = Vector3(0.3, 0.03, 0.13)
-	part.call(_knee, sole, Vector3(0.07, -0.515, 0), StandardMaterial3D.new())
-	_knee.add_child(_foot)
-	_foot.position = Vector3(0.07, -0.45, 0)
-	_leg.position = Vector3(-0.15, 0.88, 0)  # hip, roughly where every rider sits
-	_leg.visible = false
-	_lean_node.add_child(_leg)
+static func _ramp(from: Color, to: Color) -> Gradient:
+	var g := Gradient.new()
+	g.set_color(0, from)
+	g.set_color(1, to)
+	return g
+
+
+## Bend the rider's leg on the kicking side until the ankle is at a point (all in the bike's space). bent: 0 with the knee
+## where it is while riding, 1 with it raised. The suit's shader moves the leg.
+func _swing(joints: Array, ankle: Vector3, bent: float) -> void:
+	var hip: Vector3 = joints[2]
+	var upper: Vector3 = joints[3] - hip
+	var lower: Vector3 = joints[4] - joints[3]
+	var a := upper.length()
+	var b := lower.length()
+	var way := (ankle - hip).normalized()
+	var far := minf(hip.distance_to(ankle), (a + b) * 0.998)
+	var along := (a * a - b * b + far * far) / (2.0 * far)
+	var knee := hip + way * along + upper.lerp(Vector3(0.6, 1, 0), bent).slide(way).normalized() * sqrt(maxf(a * a - along * along, 0.0))
+	var thigh := knee - hip
+	var shin := hip + way * far - knee
+	var hinge := upper.cross(lower).normalized()
+	var turned := thigh.cross(shin).normalized()
+	var carry := func(old: Vector3, new: Vector3, from: Vector3, to: Vector3) -> Transform3D:
+		var was := Basis(old.normalized(), hinge.cross(old.normalized()), hinge)
+		var turn := Basis(new.normalized(), turned.cross(new.normalized()), turned) * was.transposed()
+		return Transform3D(turn, to - turn * from)
+	for m in _suit:
+		m.set_shader_parameter("thigh", carry.call(upper, thigh, hip, hip))
+		m.set_shader_parameter("shin", carry.call(lower, shin, joints[3], knee))
 
 
 ## True during the strike, when the leg is out and the boot can land.
@@ -293,6 +363,7 @@ func ride(dt: float, throttle: float, steer: float, track: Track) -> void:
 	# Barriers: railings in town, guard rails outside.
 	var scraping := false
 	at = track.along(position)
+	position.y = move_toward(position.y, Track.KERB if absf(at.y) > Track.HALF and at.x < track.city_end else 0.0, dt * 2.0)  # up the kerb
 	var wall := track.wall_at(at.x)
 	if absf(at.y) > wall:
 		var out: Vector3 = track.frame(at.x)[2] * signf(at.y)
@@ -364,38 +435,36 @@ func animate(dt: float) -> void:
 	var omega := angle_difference(_last_yaw, rotation.y) / maxf(dt, 1e-3)
 	_last_yaw = rotation.y
 	_lean = lerpf(_lean, clampf(atan(speed * omega / 9.8), -0.8, 0.8), clampf(dt * 8.0, 0, 1))
-	# Kick: chamber (thigh lifts out, knee bent), snap (leg straightens out to the side), recover (pull back in).
-	var hip := 0.0
-	var knee := 0.0
+	# Kick: chamber (knee up, boot tucked in), snap (leg straightens out to the side), recover (back to the peg).
 	var body := 0.0
 	if _kick_t > 0:
 		_kick_t = maxf(_kick_t - dt, 0.0)
 		var k := 1.0 - _kick_t / KICK_TIME
+		var joints: Array = Catalog.JOINTS[model].map(func(j: Vector3) -> Vector3: return j * Vector3(1, 1, kick_side))
+		var hip: Vector3 = joints[2]
+		var ankle: Vector3 = joints[4]
+		var tucked := hip + Vector3(0.3, -0.12, 0.2 * kick_side)
+		var strike := STRIKE * Vector3(1, 1, kick_side)
+		var out := strike - (strike - hip).normalized() * SOLE
+		var bent := 1.0
 		if k < 0.3:
-			var c := smoothstep(0.0, 0.3, k)
-			hip = 0.7 * c
-			knee = 1.5 * c
-			body = 0.1 * c  # gather towards the target
-		elif k < 0.45:
-			var c := smoothstep(0.3, 0.45, k)
-			hip = lerpf(0.7, 1.45, c)
-			knee = lerpf(1.5, 0.05, c)
-			body = lerpf(0.1, -0.25, c)  # throw the body away to drive the leg out
+			bent = smoothstep(0.0, 0.3, k)
+			ankle = ankle.lerp(tucked, bent)
+			body = 0.1 * bent  # gather towards the target
 		elif k < 0.6:
-			hip = 1.45
-			knee = 0.05
-			body = -0.25
+			var c := smoothstep(0.3, 0.45, k)
+			ankle = tucked.lerp(out, c)
+			body = lerpf(0.1, -0.25, c)  # throw the body away to drive the leg out
 		else:
-			var c := smoothstep(0.6, 1.0, k)
-			hip = lerpf(1.45, 0.0, c)
-			knee = lerpf(0.05, 0.6, c) * (1.0 - c)
-			body = lerpf(-0.25, 0.0, c)
+			bent = 1.0 - smoothstep(0.6, 1.0, k)
+			ankle = ankle.lerp(out, bent)
+			body = -0.25 * bent
+		_foot.position = ankle + (ankle - hip).normalized() * SOLE
+		_swing(joints, ankle, bent)
 		if _kick_t == 0:
 			kick_side = 0.0
-	_leg.visible = hip > 0.02
-	_leg.position.z = 0.16 * kick_side  # the leg on the kicking side
-	_leg.rotation.x = -kick_side * hip  # leg hangs down; turning it about the bike's length swings the foot out
-	_knee.rotation.x = kick_side * knee
+		for m in _suit:
+			m.set_shader_parameter("kick", kick_side)
 	_lean_node.rotation.x = -_lean + kick_side * body
 	if model >= 0:  # roll the wheels with the ground speed
 		var b: Dictionary = Catalog.BIKES[model]
@@ -405,6 +474,11 @@ func animate(dt: float) -> void:
 		_rear.rotation.z = -_rear_angle
 	var t := _clock()
 	_headlight.visible = Net.tod == 2 and not silent
+	_braking = move_toward(_braking, float(_speed_was - speed > 4.5 * dt and speed > 1.0), dt * 7.0)  # harder than rolling to a stop
+	_speed_was = speed
+	(_lamp.material_override as ShaderMaterial).set_shader_parameter("power", [0.0, 0.6, 1.0][Net.tod])
+	(_tail.material_override as ShaderMaterial).set_shader_parameter("power", [0.12, 0.45, 0.5][Net.tod] + 1.0 * _braking)
+	_haze.albedo_color = [Color.WHITE, Color(0.8, 0.66, 0.58), Color(0.2, 0.22, 0.28)][Net.tod]
 	_look = lerpf(_look, look, clampf(dt * 6.0, 0, 1))
 	if _head:  # turn the head towards the other rider (positive yaw turns the face left)
 		_head.basis = Basis(Vector3.UP, -_look * 1.2) * _head_basis  # up to ~70 degrees: a clear look over the shoulder
@@ -418,28 +492,28 @@ func _sound(dt: float) -> void:
 	# Five-speed box: revs climb through each speed band, then drop at the shift.
 	var frac := clampf(absf(speed) / TOP_SPEED, 0, 1)
 	var bands := [0.0, 0.16, 0.34, 0.54, 0.76, 1.01]
-	var gear := 0
-	while gear < 4 and frac > bands[gear + 1]:
-		gear += 1
-	var in_gear: float = (frac - bands[gear]) / (bands[gear + 1] - bands[gear])
-	if gear > _gear:
+	var g := 0
+	while g < 4 and frac > bands[g + 1]:
+		g += 1
+	var in_gear: float = (frac - bands[g]) / (bands[g + 1] - bands[g])
+	if g > gear:
 		_shift_cut = 0.14  # the throttle is closed for a moment on an upshift
-	_gear = gear
+	gear = g
 	# Throttle: the rider's input for our own bike, guessed from acceleration for everyone else's.
 	var accel := (speed - _last_speed) / maxf(dt, 1e-3)
 	_last_speed = speed
 	var on := throttle_in if local else (1.0 if accel > 0.5 or frac > 0.97 else 0.0)
 	_on_throttle = lerpf(_on_throttle, on, clampf(dt * 8.0, 0, 1))
-	var target := (0.8 * in_gear if gear == 0 else 0.4 + 0.6 * in_gear)
+	var target := (0.8 * in_gear if g == 0 else 0.4 + 0.6 * in_gear)
 	if absf(speed) < 1.0:
 		target = maxf(target, 0.55 * _on_throttle)  # revving on the grid
-	_revs = lerpf(_revs, target, clampf(dt * (10.0 if target > _revs else 5.0), 0, 1))
+	revs = lerpf(revs, target, clampf(dt * (10.0 if target > revs else 5.0), 0, 1))
 	_shift_cut = maxf(_shift_cut - dt, 0.0)
 
 	# Crossfade the two layers recorded nearest these revs; each is only pitched a little.
 	var b: Dictionary = Catalog.BIKES[maxi(model, 0)]
 	var rpms: Array = ENGINE_RPM[b.engine]
-	var rpm := lerpf(rpms[0], rpms[3], _revs)
+	var rpm := lerpf(rpms[0], rpms[3], revs)
 	var seg := 0
 	while seg < 2 and rpm > rpms[seg + 1]:
 		seg += 1
@@ -450,7 +524,7 @@ func _sound(dt: float) -> void:
 		_layers[j].volume_db = linear_to_db(maxf(w * loud, 0.0001))
 		_layers[j].pitch_scale = clampf(rpm / rpms[j] * b.pitch, 0.3, 3.0)
 	# Lifting off at high revs: the exhaust crackles and pops.
-	if on < 0.5 and _revs > 0.55 and randf() < dt * 1.2:
+	if on < 0.5 and revs > 0.55 and randf() < dt * 1.2:
 		_pop.pitch_scale = randf_range(0.8, 1.3)
 		_pop.volume_db = randf_range(-18.0, -11.0)
 		_pop.play()
