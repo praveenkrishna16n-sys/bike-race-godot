@@ -24,6 +24,8 @@ grep -q 'startsWith("Secure Context")' web_client/index.html || { echo "web_clie
 perl -pi -e 's/GodotAudio\.audioPositionWorkletPromise=ctx\.audioWorklet\.addModule\(path\);/GodotAudio.audioPositionWorkletPromise=ctx.audioWorklet?ctx.audioWorklet.addModule(path):Promise.resolve();/' web_client/index.js
 grep -q 'audioPositionWorkletPromise=ctx.audioWorklet?' web_client/index.js || { echo "web_client/index.js: audio patch failed"; exit 1; }
 
+rm -f "$OUT/LAN-Bike-Race-Web.zip" && (cd "$OUT/web" && zip -q -9 -r ../LAN-Bike-Race-Web.zip .)
+
 # Mac (Apple Silicon), signed ad hoc.
 rm -rf "$OUT/mac" && mkdir -p "$OUT/mac"
 godot --headless --path . --export-release macOS "$OUT/mac/LAN Bike Race.app" > logs/export_mac.log 2>&1
